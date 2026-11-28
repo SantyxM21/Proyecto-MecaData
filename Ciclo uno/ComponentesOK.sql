@@ -66,3 +66,11 @@ BEGIN;
 SELECT SV_COMPRAS.co_porAgotarse('3030303030');
 FETCH ALL IN "co_porAgotarse";
 COMMIT;
+
+-- Caso 15: El tecnico 2020202020 registra el diagnostico del item 1 de OS26-00000001 (sin recomendaciones)
+-- y luego le agrega dos recomendaciones: quedan en el arreglo recomendaciones, sin tocar lo demas
+SELECT SV_SERVICIOS.up_diagnostico('2020202020', 'OS26-00000001', 1,
+    '{"sintomas": ["ruido en el motor"], "hallazgos": "Aceite por debajo del minimo"}');
+SELECT SV_SERVICIOS.ad_recomendacion('2020202020', 'OS26-00000001', 1, 'revisar nivel cada 1000 km');
+SELECT SV_SERVICIOS.ad_recomendacion('2020202020', 'OS26-00000001', 1, 'cambiar filtro en el proximo servicio');
+SELECT diagnostico FROM DETALLE_ORDENES WHERE servicio = 'OS26-00000001' AND item = 1;

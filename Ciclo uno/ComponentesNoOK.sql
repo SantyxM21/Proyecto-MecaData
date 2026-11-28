@@ -86,3 +86,17 @@ SELECT SV_COMPRAS.up_detalle('2020202020', 'C000000010', 'R001', 1, NULL);
 -- Caso 22: La gerente de S02 no puede eliminar una compra de S01
 -- de lanza 'La compra no existe o no pertenece a la sede del gerente'
 SELECT SV_COMPRAS.de('8080808080', 'C000000010');
+
+-- Caso 23: El item 2 de OS26-00000001 no tiene diagnostico, no se le pueden agregar recomendaciones
+-- ad_recomendacion lanza 'El detalle no existe, no esta asignado al tecnico o no tiene diagnostico'
+SELECT SV_SERVICIOS.ad_recomendacion('5050505050', 'OS26-00000001', 2, 'cambiar pastillas');
+
+-- Caso 24: Los sintomas deben ser textos
+-- CK_DETALLE_ORDENES_DIAGNOSTICO rechaza el update
+SELECT SV_SERVICIOS.up_diagnostico('5050505050', 'OS26-00000001', 2,
+    '{"sintomas": [12], "hallazgos": "Pastillas gastadas"}');
+
+-- Caso 25: El diagnostico no admite llaves distintas a sintomas, hallazgos y recomendaciones
+-- CK_DETALLE_ORDENES_DIAGNOSTICO rechaza el update
+SELECT SV_SERVICIOS.up_diagnostico('5050505050', 'OS26-00000001', 2,
+    '{"sintomas": ["chirrido"], "hallazgos": "Pastillas gastadas", "costo": 50000}');

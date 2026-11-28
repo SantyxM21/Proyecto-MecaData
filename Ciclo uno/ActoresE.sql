@@ -54,6 +54,8 @@ up_detalle_servicio(tecnico VARCHAR, servicio VARCHAR, item INTEGER, estado VARC
     Registra las horas y el estado de un trabajo asignado a el
 up_diagnostico_servicio(tecnico VARCHAR, servicio VARCHAR, item INTEGER, diagnostico JSONB) : VOID
     Registra el diagnostico de un trabajo asignado a el
+ad_recomendacion_servicio(tecnico VARCHAR, servicio VARCHAR, item INTEGER, recomendacion VARCHAR) : VOID
+    Agrega una recomendacion al diagnostico de un trabajo asignado a el
 -- Compras
 co_valorTotalCompra(tecnico VARCHAR, numero VARCHAR) : NUMERIC
     Valor total de una compra de su sede

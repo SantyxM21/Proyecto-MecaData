@@ -47,6 +47,33 @@ JOIN EMPLEADOS e ON e.sede = ra.sede
 WHERE e.persona = '3030303030' AND e.cargo = 'G'
 ORDER BY ra.cantidadDisponible ASC;
 
+    -- Sintomas mas reportados por servicio del catalogo (dentro del JSON del diagnostico)
+    -- jsonb_array_elements_text abre el arreglo: una fila por cada sintoma
+SELECT  cs.nombre AS servicio,
+        s.sintoma,
+        COUNT(*) AS vecesReportado
+FROM DETALLE_ORDENES d
+JOIN CATALOGO_SERVICIOS cs ON cs.codigo = d.catalogo_servicio
+CROSS JOIN LATERAL jsonb_array_elements_text(d.diagnostico -> 'sintomas') AS s(sintoma)
+WHERE d.diagnostico IS NOT NULL
+GROUP BY cs.nombre, s.sintoma
+ORDER BY cs.nombre ASC, vecesReportado DESC;
+
+    -- Diagnosticos de cada tecnico por mes
+    -- Aqui NO se abre el arreglo (repetiria filas y dañaria los promedios): se cuenta con jsonb_array_length
+SELECT  TO_CHAR(d.fecha_fin, 'YYYY-MM') AS mes,
+        p.nombre,
+        p.apellido,
+        COUNT(*) AS diagnosticos,
+        ROUND(AVG(jsonb_array_length(d.diagnostico -> 'sintomas')), 2) AS sintomasPromedio,
+        SUM(COALESCE(jsonb_array_length(d.diagnostico -> 'recomendaciones'), 0)) AS recomendaciones,
+        ROUND(AVG(d.fecha_fin - d.fecha_inicio), 2) AS diasPromedio
+FROM DETALLE_ORDENES d
+JOIN PERSONAS p ON p.cedula = d.tecnico
+WHERE d.diagnostico IS NOT NULL AND d.estado = 'F'
+GROUP BY TO_CHAR(d.fecha_fin, 'YYYY-MM'), p.nombre, p.apellido
+ORDER BY mes ASC, diagnosticos DESC;
+
 
 
 -- Consultas operativas
@@ -172,3 +199,26 @@ WHERE g.servicio = det.servicio
     AND v.cliente = '1010101010'
     AND g.estado = 'V'
 ORDER BY g.fecha_inicio DESC;
+
+    -- Historial de diagnosticos de un vehiculo, devuelto como JSON (jsonb_build_object + jsonb_agg)
+SELECT  s.numero,
+        s.fecha_inicio,
+        jsonb_agg(jsonb_build_object('item', d.item,
+                                     'servicio', cs.nombre,
+                                     'hallazgos', d.diagnostico ->> 'hallazgos',
+                                     'sintomas', d.diagnostico -> 'sintomas')
+                  ORDER BY d.item) AS diagnosticos
+FROM SERVICIOS s
+JOIN DETALLE_ORDENES d ON d.servicio = s.numero
+JOIN CATALOGO_SERVICIOS cs ON cs.codigo = d.catalogo_servicio
+WHERE s.vehiculo = 'GHI789' AND d.diagnostico IS NOT NULL
+GROUP BY s.numero, s.fecha_inicio
+ORDER BY s.fecha_inicio ASC;
+
+    -- Detalles cuyo diagnostico reporta un sintoma dado (contencion @>)
+SELECT  d.servicio,
+        d.item,
+        d.diagnostico ->> 'hallazgos' AS hallazgos
+FROM DETALLE_ORDENES d
+WHERE d.diagnostico @> '{"sintomas": ["perdida de potencia"]}'
+ORDER BY d.servicio, d.item;

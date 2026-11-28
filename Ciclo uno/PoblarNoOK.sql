@@ -38,3 +38,8 @@ INSERT INTO GARANTIAS (numero, fecha_inicio, fecha_fin, condiciones, estado, ser
 -- Estructura JSON: el diagnostico debe traer los sintomas
 INSERT INTO DETALLE_ORDENES (item, valor_cobrado, estado, fecha_inicio, fecha_fin, catalogo_servicio, servicio, tecnico, horas_trabajadas, diagnostico) VALUES
     (2, 150000.00, 'E', '2026-11-03', NULL, 'CS01', 'OS26-00000001', NULL, NULL, '{"hallazgos": "Fuga en el carter"}');
+
+-- Estructura JSON: cada recomendacion debe ser un texto
+INSERT INTO DETALLE_ORDENES (item, valor_cobrado, estado, fecha_inicio, fecha_fin, catalogo_servicio, servicio, tecnico, horas_trabajadas, diagnostico) VALUES
+    (2, 150000.00, 'E', '2026-11-03', NULL, 'CS01', 'OS26-00000001', NULL, NULL,
+     '{"sintomas": ["goteo"], "hallazgos": "Fuga en el carter", "recomendaciones": [{"texto": "cambiar empaque"}]}');

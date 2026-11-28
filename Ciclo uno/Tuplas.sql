@@ -1,9 +1,9 @@
 -- MecaData Tuplas
 ALTER TABLE DETALLE_ORDENES ADD CONSTRAINT CK_DETALLE_ORDENES_FECHAS
-    CHECK (fecha_fin >= fecha_inicio);
+    CHECK (fecha_fin IS NULL OR fecha_fin >= fecha_inicio);
 
 ALTER TABLE SERVICIOS ADD CONSTRAINT CK_SERVICIOS_FECHAS
-    CHECK (fecha_fin >= fecha_inicio);
+    CHECK (fecha_fin IS NULL OR fecha_fin >= fecha_inicio);
 
 ALTER TABLE TRASLADOS ADD CONSTRAINT CK_TRASLADOS_SEDES
     CHECK (sede_sale <> sede_llega);

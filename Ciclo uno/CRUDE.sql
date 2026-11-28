@@ -33,6 +33,8 @@ Un detalle solo se puede finalizar si tiene tecnico, horas trabajadas y fecha de
 CK_DETALLE_ORDENES_ESTADO_TECNICO, CK_DETALLE_ORDENES_ESTADO_FECHA_FIN, CK_DETALLE_ORDENES_FECHAS
 Las horas trabajadas deben ser mayores a cero.
 CK_DETALLE_ORDENES_HORAS_TRABAJADAS
+El tecnico agrega recomendaciones al diagnostico de su trabajo sin reescribirlo.
+SV_SERVICIOS.ad_recomendacion (componente), CK_DETALLE_ORDENES_DIAGNOSTICO
 -
 Eliminacion
 -------------------

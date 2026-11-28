@@ -26,20 +26,27 @@ ALTER TABLE DETALLE_ORDENES ADD CONSTRAINT CK_DETALLE_ORDENES_ITEM
 ALTER TABLE DETALLE_ORDENES ADD CONSTRAINT CK_DETALLE_ORDENES_HORAS_TRABAJADAS
     CHECK (horas_trabajadas > 0);
 
---Estructura del diagnostico: objeto con sintomas (arreglo no vacio), hallazgos (texto)
---y, opcionalmente recomendaciones (arreglo)
+--Estructura del diagnostico: objeto con sintomas (arreglo no vacio de textos), hallazgos (texto)
+--y, opcionalmente recomendaciones (arreglo de textos). No se admiten otras llaves.
+--En un CHECK no hay subconsultas: cada elemento de un arreglo se revisa con jsonpath
+--(jsonb_path_exists con silent = true para que no falle si el JSON no es un objeto).
+--COALESCE(..., FALSE): si una parte da NULL (llave ausente) el CHECK daria NULL y pasaria.
 ALTER TABLE DETALLE_ORDENES ADD CONSTRAINT CK_DETALLE_ORDENES_DIAGNOSTICO
-    CHECK (diagnostico IS NULL OR (
+    CHECK (diagnostico IS NULL OR COALESCE(
         jsonb_typeof(diagnostico) = 'object'
-        AND diagnostico ? 'sintomas'
-        AND diagnostico ? 'hallazgos'
         AND CASE WHEN jsonb_typeof(diagnostico -> 'sintomas') = 'array'
                 THEN jsonb_array_length(diagnostico -> 'sintomas') > 0
                 ELSE FALSE END
         AND jsonb_typeof(diagnostico -> 'hallazgos') = 'string'
         AND (NOT diagnostico ? 'recomendaciones'
             OR jsonb_typeof(diagnostico -> 'recomendaciones') = 'array')
-    ));
+        AND NOT jsonb_path_exists(diagnostico,
+            '$.sintomas[*] ? (@.type() != "string")', '{}', true)
+        AND NOT jsonb_path_exists(diagnostico,
+            '$.recomendaciones[*] ? (@.type() != "string")', '{}', true)
+        AND NOT jsonb_path_exists(diagnostico,
+            '$.keyvalue() ? (@.key != "sintomas" && @.key != "hallazgos" && @.key != "recomendaciones")', '{}', true)
+    , FALSE));
 
 ALTER TABLE TRASLADOS ADD CONSTRAINT CK_TRASLADOS_CANTIDAD
     CHECK (cantidad > 0);

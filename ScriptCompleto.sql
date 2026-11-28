@@ -1,4 +1,4 @@
--- Active: 1794333671248@@granate.is.escuelaing.edu.co@5432@db1000107428@public
+-- Active: 1794835289835@@granate.is.escuelaing.edu.co@5432@db1000107428@public
 --Dominios
 CREATE DOMAIN T_PLACA AS VARCHAR(6)
     CHECK (VALUE ~ '^[A-Z]{3}[0-9]{3}$');
@@ -229,20 +229,27 @@ ALTER TABLE DETALLE_ORDENES ADD CONSTRAINT CK_DETALLE_ORDENES_ITEM
 ALTER TABLE DETALLE_ORDENES ADD CONSTRAINT CK_DETALLE_ORDENES_HORAS_TRABAJADAS
     CHECK (horas_trabajadas > 0);
 
---Estructura del diagnostico: objeto con sintomas (arreglo no vacio), hallazgos (texto)
---y, opcionalmente recomendaciones (arreglo)
+--Estructura del diagnostico: objeto con sintomas (arreglo no vacio de textos), hallazgos (texto)
+--y, opcionalmente recomendaciones (arreglo de textos). No se admiten otras llaves.
+--En un CHECK no hay subconsultas: cada elemento de un arreglo se revisa con jsonpath
+--(jsonb_path_exists con silent = true para que no falle si el JSON no es un objeto).
+--COALESCE(..., FALSE): si una parte da NULL (llave ausente) el CHECK daria NULL y pasaria.
 ALTER TABLE DETALLE_ORDENES ADD CONSTRAINT CK_DETALLE_ORDENES_DIAGNOSTICO
-    CHECK (diagnostico IS NULL OR (
+    CHECK (diagnostico IS NULL OR COALESCE(
         jsonb_typeof(diagnostico) = 'object'
-        AND diagnostico ? 'sintomas'
-        AND diagnostico ? 'hallazgos'
         AND CASE WHEN jsonb_typeof(diagnostico -> 'sintomas') = 'array'
                 THEN jsonb_array_length(diagnostico -> 'sintomas') > 0
                 ELSE FALSE END
         AND jsonb_typeof(diagnostico -> 'hallazgos') = 'string'
         AND (NOT diagnostico ? 'recomendaciones'
             OR jsonb_typeof(diagnostico -> 'recomendaciones') = 'array')
-    ));
+        AND NOT jsonb_path_exists(diagnostico,
+            '$.sintomas[*] ? (@.type() != "string")', '{}', true)
+        AND NOT jsonb_path_exists(diagnostico,
+            '$.recomendaciones[*] ? (@.type() != "string")', '{}', true)
+        AND NOT jsonb_path_exists(diagnostico,
+            '$.keyvalue() ? (@.key != "sintomas" && @.key != "hallazgos" && @.key != "recomendaciones")', '{}', true)
+    , FALSE));
 
 ALTER TABLE TRASLADOS ADD CONSTRAINT CK_TRASLADOS_CANTIDAD
     CHECK (cantidad > 0);
@@ -439,10 +446,10 @@ ALTER TABLE TRASLADOS ADD CONSTRAINT FK_TRASLADOS_REPUESTO
 
 -- MecaData · Tuplas
 ALTER TABLE DETALLE_ORDENES ADD CONSTRAINT CK_DETALLE_ORDENES_FECHAS
-    CHECK (fecha_fin >= fecha_inicio);
+    CHECK (fecha_fin IS NULL OR fecha_fin >= fecha_inicio);
 
 ALTER TABLE SERVICIOS ADD CONSTRAINT CK_SERVICIOS_FECHAS
-    CHECK (fecha_fin >= fecha_inicio);
+    CHECK (fecha_fin IS NULL OR fecha_fin >= fecha_inicio);
 
 ALTER TABLE TRASLADOS ADD CONSTRAINT CK_TRASLADOS_SEDES
     CHECK (sede_sale <> sede_llega);
@@ -1542,6 +1549,11 @@ INSERT INTO GARANTIAS (numero, fecha_inicio, fecha_fin, condiciones, estado, ser
 -- Estructura JSON: el diagnostico debe traer los sintomas
 INSERT INTO DETALLE_ORDENES (item, valor_cobrado, estado, fecha_inicio, fecha_fin, catalogo_servicio, servicio, tecnico, horas_trabajadas, diagnostico) VALUES
     (2, 150000.00, 'E', '2026-11-03', NULL, 'CS01', 'OS26-00000001', NULL, NULL, '{"hallazgos": "Fuga en el carter"}');
+
+-- Estructura JSON: cada recomendacion debe ser un texto
+INSERT INTO DETALLE_ORDENES (item, valor_cobrado, estado, fecha_inicio, fecha_fin, catalogo_servicio, servicio, tecnico, horas_trabajadas, diagnostico) VALUES
+    (2, 150000.00, 'E', '2026-11-03', NULL, 'CS01', 'OS26-00000001', NULL, NULL,
+    '{"sintomas": ["goteo"], "hallazgos": "Fuga en el carter", "recomendaciones": [{"texto": "cambiar empaque"}]}');
 */
 
 --XPoblar
@@ -1602,6 +1614,33 @@ FROM REPUESTOS_POR_AGOTARSE ra
 JOIN EMPLEADOS e ON e.sede = ra.sede
 WHERE e.persona = '3030303030' AND e.cargo = 'G'
 ORDER BY ra.cantidadDisponible ASC;
+
+    -- Sintomas mas reportados por servicio del catalogo (dentro del JSON del diagnostico)
+    -- jsonb_array_elements_text abre el arreglo: una fila por cada sintoma
+SELECT  cs.nombre AS servicio,
+        s.sintoma,
+        COUNT(*) AS vecesReportado
+FROM DETALLE_ORDENES d
+JOIN CATALOGO_SERVICIOS cs ON cs.codigo = d.catalogo_servicio
+CROSS JOIN LATERAL jsonb_array_elements_text(d.diagnostico -> 'sintomas') AS s(sintoma)
+WHERE d.diagnostico IS NOT NULL
+GROUP BY cs.nombre, s.sintoma
+ORDER BY cs.nombre ASC, vecesReportado DESC;
+
+    -- Diagnosticos de cada tecnico por mes
+    -- Aqui NO se abre el arreglo (repetiria filas y dañaria los promedios): se cuenta con jsonb_array_length
+SELECT  TO_CHAR(d.fecha_fin, 'YYYY-MM') AS mes,
+        p.nombre,
+        p.apellido,
+        COUNT(*) AS diagnosticos,
+        ROUND(AVG(jsonb_array_length(d.diagnostico -> 'sintomas')), 2) AS sintomasPromedio,
+        SUM(COALESCE(jsonb_array_length(d.diagnostico -> 'recomendaciones'), 0)) AS recomendaciones,
+        ROUND(AVG(d.fecha_fin - d.fecha_inicio), 2) AS diasPromedio
+FROM DETALLE_ORDENES d
+JOIN PERSONAS p ON p.cedula = d.tecnico
+WHERE d.diagnostico IS NOT NULL AND d.estado = 'F'
+GROUP BY TO_CHAR(d.fecha_fin, 'YYYY-MM'), p.nombre, p.apellido
+ORDER BY mes ASC, diagnosticos DESC;
 
 
 
@@ -1729,6 +1768,29 @@ WHERE g.servicio = det.servicio
     AND g.estado = 'V'
 ORDER BY g.fecha_inicio DESC;
 
+    -- Historial de diagnosticos de un vehiculo, devuelto como JSON (jsonb_build_object + jsonb_agg)
+SELECT  s.numero,
+        s.fecha_inicio,
+        jsonb_agg(jsonb_build_object('item', d.item,
+                                    'servicio', cs.nombre,
+                                    'hallazgos', d.diagnostico ->> 'hallazgos',
+                                    'sintomas', d.diagnostico -> 'sintomas')
+                ORDER BY d.item) AS diagnosticos
+FROM SERVICIOS s
+JOIN DETALLE_ORDENES d ON d.servicio = s.numero
+JOIN CATALOGO_SERVICIOS cs ON cs.codigo = d.catalogo_servicio
+WHERE s.vehiculo = 'GHI789' AND d.diagnostico IS NOT NULL
+GROUP BY s.numero, s.fecha_inicio
+ORDER BY s.fecha_inicio ASC;
+
+    -- Detalles cuyo diagnostico reporta un sintoma dado (contencion @>)
+SELECT  d.servicio,
+        d.item,
+        d.diagnostico ->> 'hallazgos' AS hallazgos
+FROM DETALLE_ORDENES d
+WHERE d.diagnostico @> '{"sintomas": ["perdida de potencia"]}'
+ORDER BY d.servicio, d.item;
+
 
 
 
@@ -1829,6 +1891,27 @@ BEGIN
 
     IF NOT FOUND THEN
         RAISE EXCEPTION 'El detalle no existe o no esta asignado al tecnico';
+    END IF;
+END;
+$$ LANGUAGE plpgsql;
+
+
+--Agrega una recomendacion al diagnostico sin reescribir el JSON:
+--jsonb_set reemplaza la llave recomendaciones por el arreglo actual (o [] si no hay) || la nueva.
+CREATE OR REPLACE FUNCTION SV_SERVICIOS.ad_recomendacion(tecnico VARCHAR, servicio VARCHAR, item INTEGER, recomendacion VARCHAR)
+RETURNS VOID AS $$
+BEGIN
+    UPDATE DETALLE_ORDENES d
+    SET diagnostico = jsonb_set(d.diagnostico, '{recomendaciones}',
+            COALESCE(d.diagnostico -> 'recomendaciones', '[]'::jsonb)
+            || to_jsonb(ad_recomendacion.recomendacion))
+    WHERE d.servicio = ad_recomendacion.servicio
+        AND d.item = ad_recomendacion.item
+        AND d.tecnico = ad_recomendacion.tecnico
+        AND d.diagnostico IS NOT NULL;
+
+    IF NOT FOUND THEN
+        RAISE EXCEPTION 'El detalle no existe, no esta asignado al tecnico o no tiene diagnostico';
     END IF;
 END;
 $$ LANGUAGE plpgsql;
@@ -2116,6 +2199,7 @@ DROP FUNCTION IF EXISTS SV_SERVICIOS.ad_detalle(VARCHAR, VARCHAR, VARCHAR, VARCH
 DROP FUNCTION IF EXISTS SV_SERVICIOS.de(VARCHAR, VARCHAR);
 DROP FUNCTION IF EXISTS SV_SERVICIOS.up_detalle(VARCHAR, VARCHAR, INTEGER, VARCHAR, NUMERIC);
 DROP FUNCTION IF EXISTS SV_SERVICIOS.up_diagnostico(VARCHAR, VARCHAR, INTEGER, JSONB);
+DROP FUNCTION IF EXISTS SV_SERVICIOS.ad_recomendacion(VARCHAR, VARCHAR, INTEGER, VARCHAR);
 DROP FUNCTION IF EXISTS SV_SERVICIOS.co_valorTotal(VARCHAR, VARCHAR);
 DROP FUNCTION IF EXISTS SV_SERVICIOS.co_enProceso(VARCHAR);
 DROP FUNCTION IF EXISTS SV_SERVICIOS.co_estado(VARCHAR);
@@ -2202,6 +2286,14 @@ BEGIN;
 SELECT SV_COMPRAS.co_porAgotarse('3030303030');
 FETCH ALL IN "co_porAgotarse";
 COMMIT;
+
+-- Caso 15: El tecnico 2020202020 registra el diagnostico del item 1 de OS26-00000001 (sin recomendaciones)
+-- y luego le agrega dos recomendaciones: quedan en el arreglo recomendaciones, sin tocar lo demas
+SELECT SV_SERVICIOS.up_diagnostico('2020202020', 'OS26-00000001', 1,
+    '{"sintomas": ["ruido en el motor"], "hallazgos": "Aceite por debajo del minimo"}');
+SELECT SV_SERVICIOS.ad_recomendacion('2020202020', 'OS26-00000001', 1, 'revisar nivel cada 1000 km');
+SELECT SV_SERVICIOS.ad_recomendacion('2020202020', 'OS26-00000001', 1, 'cambiar filtro en el proximo servicio');
+SELECT diagnostico FROM DETALLE_ORDENES WHERE servicio = 'OS26-00000001' AND item = 1;
 
 
 --ComponentesNoOK
@@ -2293,6 +2385,20 @@ SELECT SV_COMPRAS.up_detalle('2020202020', 'C000000010', 'R001', 1, NULL);
 -- Caso 22: La gerente de S02 no puede eliminar una compra de S01
 -- de lanza 'La compra no existe o no pertenece a la sede del gerente'
 SELECT SV_COMPRAS.de('8080808080', 'C000000010');
+
+-- Caso 23: El item 2 de OS26-00000001 no tiene diagnostico, no se le pueden agregar recomendaciones
+-- ad_recomendacion lanza 'El detalle no existe, no esta asignado al tecnico o no tiene diagnostico'
+SELECT SV_SERVICIOS.ad_recomendacion('5050505050', 'OS26-00000001', 2, 'cambiar pastillas');
+
+-- Caso 24: Los sintomas deben ser textos
+-- CK_DETALLE_ORDENES_DIAGNOSTICO rechaza el update
+SELECT SV_SERVICIOS.up_diagnostico('5050505050', 'OS26-00000001', 2,
+    '{"sintomas": [12], "hallazgos": "Pastillas gastadas"}');
+
+-- Caso 25: El diagnostico no admite llaves distintas a sintomas, hallazgos y recomendaciones
+-- CK_DETALLE_ORDENES_DIAGNOSTICO rechaza el update
+SELECT SV_SERVICIOS.up_diagnostico('5050505050', 'OS26-00000001', 2,
+    '{"sintomas": ["chirrido"], "hallazgos": "Pastillas gastadas", "costo": 50000}');
 */
 
 
@@ -2354,6 +2460,8 @@ up_detalle_servicio(tecnico VARCHAR, servicio VARCHAR, item INTEGER, estado VARC
     Registra las horas y el estado de un trabajo asignado a el
 up_diagnostico_servicio(tecnico VARCHAR, servicio VARCHAR, item INTEGER, diagnostico JSONB) : VOID
     Registra el diagnostico de un trabajo asignado a el
+ad_recomendacion_servicio(tecnico VARCHAR, servicio VARCHAR, item INTEGER, recomendacion VARCHAR) : VOID
+    Agrega una recomendacion al diagnostico de un trabajo asignado a el
 -- Compras
 co_valorTotalCompra(tecnico VARCHAR, numero VARCHAR) : NUMERIC
     Valor total de una compra de su sede
@@ -2564,6 +2672,14 @@ END;
 $$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public;
 
 
+CREATE OR REPLACE FUNCTION SV_TECNICO.ad_recomendacion_servicio(tecnico VARCHAR, servicio VARCHAR, item INTEGER, recomendacion VARCHAR)
+RETURNS VOID AS $$
+BEGIN
+    PERFORM SV_SERVICIOS.ad_recomendacion(ad_recomendacion_servicio.tecnico, ad_recomendacion_servicio.servicio, ad_recomendacion_servicio.item, ad_recomendacion_servicio.recomendacion);
+END;
+$$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public;
+
+
 
 CREATE OR REPLACE FUNCTION SV_TECNICO.co_valorTotalCompra(tecnico VARCHAR, numero VARCHAR)
 RETURNS NUMERIC AS $$
@@ -2584,14 +2700,14 @@ $$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public;
 
 --Seguridad
 -- Las funciones de rol no funcionan el la DB de la Universidad
-CREATE ROLE mecadata_gerente;
+/* CREATE ROLE mecadata_gerente;
 CREATE ROLE mecadata_tecnico;
 
 GRANT USAGE ON SCHEMA SV_GERENTE TO mecadata_gerente;
 GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA SV_GERENTE TO mecadata_gerente;
 
 GRANT USAGE ON SCHEMA SV_TECNICO TO mecadata_tecnico;
-GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA SV_TECNICO TO mecadata_tecnico;
+GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA SV_TECNICO TO mecadata_tecnico; */
 
 
 -- Alternativa
@@ -2625,6 +2741,7 @@ DROP FUNCTION IF EXISTS SV_TECNICO.co_estadoServicioVehiculo(VARCHAR);
 DROP FUNCTION IF EXISTS SV_TECNICO.co_valorTotalServicio(VARCHAR, VARCHAR);
 DROP FUNCTION IF EXISTS SV_TECNICO.up_detalle_servicio(VARCHAR, VARCHAR, INTEGER, VARCHAR, NUMERIC);
 DROP FUNCTION IF EXISTS SV_TECNICO.up_diagnostico_servicio(VARCHAR, VARCHAR, INTEGER, JSONB);
+DROP FUNCTION IF EXISTS SV_TECNICO.ad_recomendacion_servicio(VARCHAR, VARCHAR, INTEGER, VARCHAR);
 DROP FUNCTION IF EXISTS SV_GERENTE.ad_compra(VARCHAR, VARCHAR);
 DROP FUNCTION IF EXISTS SV_GERENTE.up_compra(VARCHAR, VARCHAR, VARCHAR);
 DROP FUNCTION IF EXISTS SV_GERENTE.de_compra(VARCHAR, VARCHAR);
@@ -2861,6 +2978,8 @@ Un detalle solo se puede finalizar si tiene tecnico, horas trabajadas y fecha de
 CK_DETALLE_ORDENES_ESTADO_TECNICO, CK_DETALLE_ORDENES_ESTADO_FECHA_FIN, CK_DETALLE_ORDENES_FECHAS
 Las horas trabajadas deben ser mayores a cero.
 CK_DETALLE_ORDENES_HORAS_TRABAJADAS
+El tecnico agrega recomendaciones al diagnostico de su trabajo sin reescribirlo.
+SV_SERVICIOS.ad_recomendacion (componente), CK_DETALLE_ORDENES_DIAGNOSTICO
 -
 Eliminacion
 -------------------

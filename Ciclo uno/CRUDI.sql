@@ -97,6 +97,27 @@ END;
 $$ LANGUAGE plpgsql;
 
 
+--Agrega una recomendacion al diagnostico sin reescribir el JSON:
+--jsonb_set reemplaza la llave recomendaciones por el arreglo actual (o [] si no hay) || la nueva.
+CREATE OR REPLACE FUNCTION SV_SERVICIOS.ad_recomendacion(tecnico VARCHAR, servicio VARCHAR, item INTEGER, recomendacion VARCHAR)
+RETURNS VOID AS $$
+BEGIN
+    UPDATE DETALLE_ORDENES d
+    SET diagnostico = jsonb_set(d.diagnostico, '{recomendaciones}',
+            COALESCE(d.diagnostico -> 'recomendaciones', '[]'::jsonb)
+            || to_jsonb(ad_recomendacion.recomendacion))
+    WHERE d.servicio = ad_recomendacion.servicio
+        AND d.item = ad_recomendacion.item
+        AND d.tecnico = ad_recomendacion.tecnico
+        AND d.diagnostico IS NOT NULL;
+
+    IF NOT FOUND THEN
+        RAISE EXCEPTION 'El detalle no existe, no esta asignado al tecnico o no tiene diagnostico';
+    END IF;
+END;
+$$ LANGUAGE plpgsql;
+
+
 --Los servicios no se eliminan
 CREATE OR REPLACE FUNCTION SV_SERVICIOS.de(empleado VARCHAR, numero VARCHAR)
 RETURNS VOID AS $$

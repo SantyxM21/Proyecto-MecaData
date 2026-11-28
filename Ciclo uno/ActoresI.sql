@@ -200,6 +200,14 @@ END;
 $$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public;
 
 
+CREATE OR REPLACE FUNCTION SV_TECNICO.ad_recomendacion_servicio(tecnico VARCHAR, servicio VARCHAR, item INTEGER, recomendacion VARCHAR)
+RETURNS VOID AS $$
+BEGIN
+    PERFORM SV_SERVICIOS.ad_recomendacion(ad_recomendacion_servicio.tecnico, ad_recomendacion_servicio.servicio, ad_recomendacion_servicio.item, ad_recomendacion_servicio.recomendacion);
+END;
+$$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public;
+
+
 
 CREATE OR REPLACE FUNCTION SV_TECNICO.co_valorTotalCompra(tecnico VARCHAR, numero VARCHAR)
 RETURNS NUMERIC AS $$
