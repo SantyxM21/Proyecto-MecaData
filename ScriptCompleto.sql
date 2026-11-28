@@ -129,8 +129,9 @@ CREATE TABLE SEDES(
 
 CREATE TABLE REPUESTOS(
     serie VARCHAR(20) NOT NULL,
-    tipo VARCHAR(30) NOT NULL, 
-    nombre VARCHAR(50) NOT NULL
+    tipo VARCHAR(30) NOT NULL,
+    nombre VARCHAR(50) NOT NULL,
+    precio_venta T_MONEDA NOT NULL
 );
 
 CREATE TABLE TRASLADOS(
@@ -146,7 +147,7 @@ CREATE TABLE TRASLADOS(
 CREATE TABLE CONSUMOS(
     cantidad INTEGER NOT NULL,
     fecha_uso DATE NOT NULL,
-    precio T_MONEDA NOT NULL,
+    precio_unidad T_MONEDA NOT NULL,
     repuesto VARCHAR(20) NOT NULL, 
     servicio T_NUMERO_ORDEN NOT NULL,
     item INTEGER NOT NULL
@@ -256,6 +257,9 @@ ALTER TABLE TRASLADOS ADD CONSTRAINT CK_TRASLADOS_CANTIDAD
 
 ALTER TABLE CONSUMOS ADD CONSTRAINT CK_CONSUMOS_CANTIDAD
     CHECK (cantidad > 0);
+
+ALTER TABLE REPUESTOS ADD CONSTRAINT CK_REPUESTOS_PRECIO_VENTA
+    CHECK (precio_venta > 0);
 
 ALTER TABLE DETALLE_COMPRAS ADD CONSTRAINT CK_DETALLE_COMPRAS_CANTIDAD
     CHECK (cantidad > 0);
@@ -753,6 +757,121 @@ CREATE TRIGGER tg_2_DETALLE_ORDENES_bi
     EXECUTE FUNCTION fc_tg_2_DETALLE_ORDENES_bi();
 
 
+    --CONSUMOS
+    --Valores por omision
+ALTER TABLE CONSUMOS ALTER COLUMN fecha_uso SET DEFAULT CURRENT_DATE;
+
+    --Adicionar
+--Solo se consumen repuestos en detalles en proceso.
+--Si no se indica el precio por unidad, se toma el precio de venta del repuesto.
+CREATE OR REPLACE FUNCTION fc_tg_1_CONSUMOS_bi() RETURNS TRIGGER AS
+$$
+BEGIN
+    IF (SELECT d.estado FROM DETALLE_ORDENES d
+        WHERE d.servicio = NEW.servicio AND d.item = NEW.item) <> 'E' THEN
+        RAISE EXCEPTION 'Solo se registran consumos en detalles en proceso';
+    END IF;
+
+    IF NEW.precio_unidad IS NULL THEN
+        SELECT r.precio_venta INTO NEW.precio_unidad
+        FROM REPUESTOS r
+        WHERE r.serie = NEW.repuesto;
+    END IF;
+
+    RETURN NEW;
+END;
+$$ LANGUAGE plpgsql;
+
+CREATE TRIGGER tg_1_CONSUMOS_bi
+    BEFORE INSERT ON CONSUMOS
+    FOR EACH ROW
+    EXECUTE FUNCTION fc_tg_1_CONSUMOS_bi();
+
+
+--La fecha de uso no puede ser futura.
+--La sede de la orden debe tener en su inventario la cantidad que se consume.
+CREATE OR REPLACE FUNCTION fc_tg_2_CONSUMOS_bi() RETURNS TRIGGER AS
+$$
+BEGIN
+    IF NEW.fecha_uso > CURRENT_DATE THEN
+        RAISE EXCEPTION 'La fecha de uso del repuesto no puede ser futura';
+    END IF;
+
+    IF COALESCE((SELECT i.cantidad
+                FROM INVENTARIO i
+                JOIN SERVICIOS s ON s.sede = i.sede
+                WHERE s.numero = NEW.servicio AND i.repuesto = NEW.repuesto), 0) < NEW.cantidad THEN
+        RAISE EXCEPTION 'No hay unidades suficientes del repuesto en la sede';
+    END IF;
+
+    RETURN NEW;
+END;
+$$ LANGUAGE plpgsql;
+
+CREATE TRIGGER tg_2_CONSUMOS_bi
+    BEFORE INSERT ON CONSUMOS
+    FOR EACH ROW
+    EXECUTE FUNCTION fc_tg_2_CONSUMOS_bi();
+
+
+    --Modificar
+--Los consumos solo se modifican mientras el detalle esta en proceso.
+--De un consumo solo cambia la cantidad si aumenta, la sede debe tener las unidades adicionales.
+CREATE OR REPLACE FUNCTION fc_tg_1_CONSUMOS_bu() RETURNS TRIGGER AS
+$$
+BEGIN
+    IF (SELECT d.estado FROM DETALLE_ORDENES d
+        WHERE d.servicio = OLD.servicio AND d.item = OLD.item) <> 'E' THEN
+        RAISE EXCEPTION 'Solo se modifican los consumos de detalles en proceso';
+    END IF;
+
+    IF NEW.servicio IS DISTINCT FROM OLD.servicio
+        OR NEW.item IS DISTINCT FROM OLD.item
+        OR NEW.repuesto IS DISTINCT FROM OLD.repuesto
+        OR NEW.precio_unidad IS DISTINCT FROM OLD.precio_unidad
+        OR NEW.fecha_uso IS DISTINCT FROM OLD.fecha_uso THEN
+        RAISE EXCEPTION 'De un consumo solo se puede modificar la cantidad';
+    END IF;
+
+    IF NEW.cantidad > OLD.cantidad
+        AND COALESCE((SELECT i.cantidad
+                    FROM INVENTARIO i
+                    JOIN SERVICIOS s ON s.sede = i.sede
+                    WHERE s.numero = NEW.servicio AND i.repuesto = NEW.repuesto), 0)
+            < NEW.cantidad - OLD.cantidad THEN
+        RAISE EXCEPTION 'No hay unidades suficientes del repuesto en la sede';
+    END IF;
+
+    RETURN NEW;
+END;
+$$ LANGUAGE plpgsql;
+
+CREATE TRIGGER tg_1_CONSUMOS_bu
+    BEFORE UPDATE ON CONSUMOS
+    FOR EACH ROW
+    EXECUTE FUNCTION fc_tg_1_CONSUMOS_bu();
+
+
+    --Eliminar
+--Los consumos solo se eliminan mientras el detalle esta en proceso.
+CREATE OR REPLACE FUNCTION fc_tg_1_CONSUMOS_bd() RETURNS TRIGGER AS
+$$
+BEGIN
+    IF (SELECT d.estado FROM DETALLE_ORDENES d
+        WHERE d.servicio = OLD.servicio AND d.item = OLD.item) <> 'E' THEN
+        RAISE EXCEPTION 'Solo se eliminan los consumos de detalles en proceso';
+    END IF;
+
+    RETURN OLD;
+END;
+$$ LANGUAGE plpgsql;
+
+CREATE TRIGGER tg_1_CONSUMOS_bd
+    BEFORE DELETE ON CONSUMOS
+    FOR EACH ROW
+    EXECUTE FUNCTION fc_tg_1_CONSUMOS_bd();
+
+
     --COMPRAS
     --Valores por omision
 ALTER TABLE COMPRAS ALTER COLUMN fecha SET DEFAULT CURRENT_DATE;
@@ -998,6 +1117,16 @@ CREATE TRIGGER tg_1_COBROS_bu
 -- DROP FUNCTION IF EXISTS fc_tg_1_DETALLE_ORDENES_bd();
 -- DROP FUNCTION IF EXISTS fc_tg_1_DETALLE_ORDENES_bu();
 -- DROP FUNCTION IF EXISTS fc_tg_1_DETALLE_ORDENES_bi();
+
+-- DROP TRIGGER IF EXISTS tg_1_CONSUMOS_bd ON CONSUMOS;
+-- DROP TRIGGER IF EXISTS tg_1_CONSUMOS_bu ON CONSUMOS;
+-- DROP TRIGGER IF EXISTS tg_2_CONSUMOS_bi ON CONSUMOS;
+-- DROP TRIGGER IF EXISTS tg_1_CONSUMOS_bi ON CONSUMOS;
+-- DROP FUNCTION IF EXISTS fc_tg_1_CONSUMOS_bd();
+-- DROP FUNCTION IF EXISTS fc_tg_1_CONSUMOS_bu();
+-- DROP FUNCTION IF EXISTS fc_tg_2_CONSUMOS_bi();
+-- DROP FUNCTION IF EXISTS fc_tg_1_CONSUMOS_bi();
+-- ALTER TABLE CONSUMOS ALTER COLUMN fecha_uso DROP DEFAULT;
 
 -- DROP TRIGGER IF EXISTS tg_1_COBROS_bu ON COBROS;
 -- DROP TRIGGER IF EXISTS tg_1_COBROS_bi ON COBROS;
@@ -1266,13 +1395,13 @@ INSERT INTO OFERTAS_SERVICIOS (habilitado, precio_local, catalogo_servicio, sede
     (TRUE, NULL, 'CS05', 'S03'),
     (TRUE, NULL, 'CS06', 'S03');
 
-INSERT INTO REPUESTOS (serie, tipo, nombre) VALUES
-    ('R001', 'Filtro', 'Filtro de aceite'),
-    ('R002', 'Freno', 'Pastillas de freno'),
-    ('R003', 'Motor', 'Kit de empaques de motor'),
-    ('R004', 'Transmision', 'Kit de embrague'),
-    ('R005', 'Lubricante', 'Aceite 5W30 (galon)'),
-    ('R006', 'Freno', 'Liquido de frenos');
+INSERT INTO REPUESTOS (serie, tipo, nombre, precio_venta) VALUES
+    ('R001', 'Filtro', 'Filtro de aceite', 25000.00),
+    ('R002', 'Freno', 'Pastillas de freno', 60000.00),
+    ('R003', 'Motor', 'Kit de empaques de motor', 780000.00),
+    ('R004', 'Transmision', 'Kit de embrague', 640000.00),
+    ('R005', 'Lubricante', 'Aceite 5W30 (galon)', 75000.00),
+    ('R006', 'Freno', 'Liquido de frenos', 32000.00);
 
 INSERT INTO SERVICIOS (numero, fecha_inicio, fecha_fin, estado, vehiculo, sede) VALUES
     ('OS26-00000001', '2026-11-03', NULL, 'E', 'ABC123', 'S01'),
@@ -1303,90 +1432,37 @@ SELECT setval('SQ_SERVICIOS_numero',
 
 INSERT INTO DETALLE_ORDENES (item, valor_cobrado, estado, fecha_inicio, fecha_fin, catalogo_servicio, servicio, tecnico, horas_trabajadas, diagnostico) VALUES
     (1, 160000.00, 'E', '2026-11-03', NULL, 'CS01', 'OS26-00000001', '2020202020', 1.50, NULL),
-    (1, 220000.00, 'F', '2026-09-14', '2026-09-15', 'CS02', 'OS26-00000002', '2020202020', 2, '{"sintomas": ["ruido al frenar", "pedal esponjoso"], "hallazgos": "Pastillas delanteras al 10% de vida util", "recomendaciones": ["cambiar discos en 5000 km"]}'),
-    (1, 230000.00, 'F', '2026-10-05', '2026-10-06', 'CS02', 'OS26-00000003', '6060606060', 2.50, '{"sintomas": ["vibracion al frenar"], "hallazgos": "Pastillas cristalizadas"}'),
-    (1, 3800000.00, 'F', '2026-09-03', '2026-09-08', 'CS04', 'OS26-00000005', '2020202020', 18, '{"sintomas": ["perdida de potencia", "humo azul en el escape"], "hallazgos": "Empaque de culata y anillos desgastados", "recomendaciones": ["cambio de aceite a los 1000 km"]}'),
-    (2, 750000.00, 'F', '2026-09-03', '2026-09-04', 'CS06', 'OS26-00000005', '5050505050', 4.50, NULL),
-    (1, 1950000.00, 'F', '2026-09-22', '2026-09-24', 'CS05', 'OS26-00000006', '2020202020', 6.50, '{"sintomas": ["el embrague patina"], "hallazgos": "Disco de embrague al limite de desgaste"}'),
-    (2, 160000.00, 'F', '2026-09-22', '2026-09-22', 'CS01', 'OS26-00000006', '5050505050', 1, NULL),
-    (1, 3800000.00, 'F', '2026-10-02', '2026-10-07', 'CS04', 'OS26-00000007', '2020202020', 15, NULL),
-    (2, 220000.00, 'F', '2026-10-02', '2026-10-03', 'CS02', 'OS26-00000007', '5050505050', 2, NULL),
-    (1, 750000.00, 'F', '2026-10-14', '2026-10-14', 'CS06', 'OS26-00000008', '5050505050', 3.50, NULL),
-    (2, 160000.00, 'F', '2026-10-14', '2026-10-14', 'CS01', 'OS26-00000008', '5050505050', 1.50, NULL),
-    (1, 3800000.00, 'F', '2026-10-20', '2026-10-24', 'CS04', 'OS26-00000009', '2020202020', 17, '{"sintomas": ["perdida de potencia", "humo azul en el escape"], "hallazgos": "Empaque de culata y anillos desgastados", "recomendaciones": ["cambio de aceite a los 1000 km"]}'),
-    (1, 1950000.00, 'F', '2026-10-27', '2026-10-29', 'CS05', 'OS26-00000010', '2020202020', 7, NULL),
-    (1, 220000.00, 'F', '2026-11-05', '2026-11-05', 'CS02', 'OS26-00000011', '5050505050', 2.50, NULL),
-    (2, 750000.00, 'F', '2026-11-05', '2026-11-06', 'CS06', 'OS26-00000011', '5050505050', 4, NULL),
+    (1, 220000.00, 'E', '2026-09-14', '2026-09-15', 'CS02', 'OS26-00000002', '2020202020', 2, '{"sintomas": ["ruido al frenar", "pedal esponjoso"], "hallazgos": "Pastillas delanteras al 10% de vida util", "recomendaciones": ["cambiar discos en 5000 km"]}'),
+    (1, 230000.00, 'E', '2026-10-05', '2026-10-06', 'CS02', 'OS26-00000003', '6060606060', 2.50, '{"sintomas": ["vibracion al frenar"], "hallazgos": "Pastillas cristalizadas"}'),
+    (1, 3800000.00, 'E', '2026-09-03', '2026-09-08', 'CS04', 'OS26-00000005', '2020202020', 18, '{"sintomas": ["perdida de potencia", "humo azul en el escape"], "hallazgos": "Empaque de culata y anillos desgastados", "recomendaciones": ["cambio de aceite a los 1000 km"]}'),
+    (2, 750000.00, 'E', '2026-09-03', '2026-09-04', 'CS06', 'OS26-00000005', '5050505050', 4.50, NULL),
+    (1, 1950000.00, 'E', '2026-09-22', '2026-09-24', 'CS05', 'OS26-00000006', '2020202020', 6.50, '{"sintomas": ["el embrague patina"], "hallazgos": "Disco de embrague al limite de desgaste"}'),
+    (2, 160000.00, 'E', '2026-09-22', '2026-09-22', 'CS01', 'OS26-00000006', '5050505050', 1, NULL),
+    (1, 3800000.00, 'E', '2026-10-02', '2026-10-07', 'CS04', 'OS26-00000007', '2020202020', 15, NULL),
+    (2, 220000.00, 'E', '2026-10-02', '2026-10-03', 'CS02', 'OS26-00000007', '5050505050', 2, NULL),
+    (1, 750000.00, 'E', '2026-10-14', '2026-10-14', 'CS06', 'OS26-00000008', '5050505050', 3.50, NULL),
+    (2, 160000.00, 'E', '2026-10-14', '2026-10-14', 'CS01', 'OS26-00000008', '5050505050', 1.50, NULL),
+    (1, 3800000.00, 'E', '2026-10-20', '2026-10-24', 'CS04', 'OS26-00000009', '2020202020', 17, '{"sintomas": ["perdida de potencia", "humo azul en el escape"], "hallazgos": "Empaque de culata y anillos desgastados", "recomendaciones": ["cambio de aceite a los 1000 km"]}'),
+    (1, 1950000.00, 'E', '2026-10-27', '2026-10-29', 'CS05', 'OS26-00000010', '2020202020', 7, NULL),
+    (1, 220000.00, 'E', '2026-11-05', '2026-11-05', 'CS02', 'OS26-00000011', '5050505050', 2.50, NULL),
+    (2, 750000.00, 'E', '2026-11-05', '2026-11-06', 'CS06', 'OS26-00000011', '5050505050', 4, NULL),
     (1, 160000.00, 'E', '2026-11-10', NULL, 'CS01', 'OS26-00000012', '5050505050', NULL, NULL),
-    (1, 3600000.00, 'F', '2026-09-08', '2026-09-12', 'CS04', 'OS26-00000013', '1111111111', 17, '{"sintomas": ["perdida de potencia", "humo azul en el escape"], "hallazgos": "Empaque de culata y anillos desgastados", "recomendaciones": ["cambio de aceite a los 1000 km"]}'),
-    (2, 230000.00, 'F', '2026-09-08', '2026-09-09', 'CS02', 'OS26-00000013', '6060606060', 2, NULL),
-    (1, 720000.00, 'F', '2026-09-25', '2026-09-25', 'CS06', 'OS26-00000014', '1111111111', 4, NULL),
-    (2, 155000.00, 'F', '2026-09-25', '2026-09-25', 'CS01', 'OS26-00000014', '6060606060', 1, NULL),
-    (1, 3600000.00, 'F', '2026-10-09', '2026-10-15', 'CS04', 'OS26-00000015', '1111111111', 14, NULL),
-    (1, 230000.00, 'F', '2026-10-22', '2026-10-22', 'CS02', 'OS26-00000016', '6060606060', 3, NULL),
-    (2, 720000.00, 'F', '2026-10-22', '2026-10-23', 'CS06', 'OS26-00000016', '1111111111', 4.50, NULL),
-    (1, 3600000.00, 'F', '2026-10-28', '2026-10-31', 'CS04', 'OS26-00000017', '1111111111', 16, NULL),
+    (1, 3600000.00, 'E', '2026-09-08', '2026-09-12', 'CS04', 'OS26-00000013', '1111111111', 17, '{"sintomas": ["perdida de potencia", "humo azul en el escape"], "hallazgos": "Empaque de culata y anillos desgastados", "recomendaciones": ["cambio de aceite a los 1000 km"]}'),
+    (2, 230000.00, 'E', '2026-09-08', '2026-09-09', 'CS02', 'OS26-00000013', '6060606060', 2, NULL),
+    (1, 720000.00, 'E', '2026-09-25', '2026-09-25', 'CS06', 'OS26-00000014', '1111111111', 4, NULL),
+    (2, 155000.00, 'E', '2026-09-25', '2026-09-25', 'CS01', 'OS26-00000014', '6060606060', 1, NULL),
+    (1, 3600000.00, 'E', '2026-10-09', '2026-10-15', 'CS04', 'OS26-00000015', '1111111111', 14, NULL),
+    (1, 230000.00, 'E', '2026-10-22', '2026-10-22', 'CS02', 'OS26-00000016', '6060606060', 3, NULL),
+    (2, 720000.00, 'E', '2026-10-22', '2026-10-23', 'CS06', 'OS26-00000016', '1111111111', 4.50, NULL),
+    (1, 3600000.00, 'E', '2026-10-28', '2026-10-31', 'CS04', 'OS26-00000017', '1111111111', 16, NULL),
     (1, 230000.00, 'E', '2026-11-11', NULL, 'CS02', 'OS26-00000018', '6060606060', NULL, NULL),
-    (1, 1900000.00, 'F', '2026-09-15', '2026-09-17', 'CS05', 'OS26-00000019', '1313131313', 5.50, '{"sintomas": ["el embrague patina"], "hallazgos": "Disco de embrague al limite de desgaste"}'),
-    (2, 85000.00, 'F', '2026-09-15', '2026-09-15', 'CS03', 'OS26-00000019', '1414141414', 1, NULL),
-    (1, 750000.00, 'F', '2026-10-06', '2026-10-07', 'CS06', 'OS26-00000020', '1414141414', 4, NULL),
-    (2, 220000.00, 'F', '2026-10-06', '2026-10-07', 'CS02', 'OS26-00000020', '1414141414', 2, NULL),
-    (3, 150000.00, 'F', '2026-10-06', '2026-10-06', 'CS01', 'OS26-00000020', '1313131313', 1.50, NULL),
-    (1, 1900000.00, 'F', '2026-10-19', '2026-10-21', 'CS05', 'OS26-00000021', '1313131313', 6, NULL),
+    (1, 1900000.00, 'E', '2026-09-15', '2026-09-17', 'CS05', 'OS26-00000019', '1313131313', 5.50, '{"sintomas": ["el embrague patina"], "hallazgos": "Disco de embrague al limite de desgaste"}'),
+    (2, 85000.00, 'E', '2026-09-15', '2026-09-15', 'CS03', 'OS26-00000019', '1414141414', 1, NULL),
+    (1, 750000.00, 'E', '2026-10-06', '2026-10-07', 'CS06', 'OS26-00000020', '1414141414', 4, NULL),
+    (2, 220000.00, 'E', '2026-10-06', '2026-10-07', 'CS02', 'OS26-00000020', '1414141414', 2, NULL),
+    (3, 150000.00, 'E', '2026-10-06', '2026-10-06', 'CS01', 'OS26-00000020', '1313131313', 1.50, NULL),
+    (1, 1900000.00, 'E', '2026-10-19', '2026-10-21', 'CS05', 'OS26-00000021', '1313131313', 6, NULL),
     (1, 750000.00, 'E', '2026-11-04', NULL, 'CS06', 'OS26-00000022', '1414141414', NULL, NULL);
-
--- Las ordenes se cierran despues de tener sus detalles (para saltar las restricciones)
-UPDATE SERVICIOS SET estado = 'F', fecha_fin = '2026-09-15' WHERE numero = 'OS26-00000002';
-UPDATE SERVICIOS SET estado = 'F', fecha_fin = '2026-10-06' WHERE numero = 'OS26-00000003';
-UPDATE SERVICIOS SET estado = 'F', fecha_fin = '2026-09-08' WHERE numero = 'OS26-00000005';
-UPDATE SERVICIOS SET estado = 'F', fecha_fin = '2026-09-24' WHERE numero = 'OS26-00000006';
-UPDATE SERVICIOS SET estado = 'F', fecha_fin = '2026-10-07' WHERE numero = 'OS26-00000007';
-UPDATE SERVICIOS SET estado = 'F', fecha_fin = '2026-10-14' WHERE numero = 'OS26-00000008';
-UPDATE SERVICIOS SET estado = 'F', fecha_fin = '2026-10-24' WHERE numero = 'OS26-00000009';
-UPDATE SERVICIOS SET estado = 'F', fecha_fin = '2026-10-29' WHERE numero = 'OS26-00000010';
-UPDATE SERVICIOS SET estado = 'F', fecha_fin = '2026-11-06' WHERE numero = 'OS26-00000011';
-UPDATE SERVICIOS SET estado = 'C', fecha_fin = '2026-11-10' WHERE numero = 'OS26-00000012';
-UPDATE SERVICIOS SET estado = 'F', fecha_fin = '2026-09-12' WHERE numero = 'OS26-00000013';
-UPDATE SERVICIOS SET estado = 'F', fecha_fin = '2026-09-25' WHERE numero = 'OS26-00000014';
-UPDATE SERVICIOS SET estado = 'F', fecha_fin = '2026-10-15' WHERE numero = 'OS26-00000015';
-UPDATE SERVICIOS SET estado = 'F', fecha_fin = '2026-10-23' WHERE numero = 'OS26-00000016';
-UPDATE SERVICIOS SET estado = 'F', fecha_fin = '2026-10-31' WHERE numero = 'OS26-00000017';
-UPDATE SERVICIOS SET estado = 'F', fecha_fin = '2026-09-17' WHERE numero = 'OS26-00000019';
-UPDATE SERVICIOS SET estado = 'F', fecha_fin = '2026-10-07' WHERE numero = 'OS26-00000020';
-UPDATE SERVICIOS SET estado = 'F', fecha_fin = '2026-10-21' WHERE numero = 'OS26-00000021';
-
-INSERT INTO CONSUMOS (cantidad, fecha_uso, precio, repuesto, servicio, item) VALUES
-    (1, '2026-11-03', 25000.00, 'R001', 'OS26-00000001', 1),
-    (2, '2026-09-14', 60000.00, 'R002', 'OS26-00000002', 1),
-    (2, '2026-10-05', 62000.00, 'R002', 'OS26-00000003', 1),
-    (1, '2026-09-04', 780000.00, 'R003', 'OS26-00000005', 1),
-    (2, '2026-09-04', 75000.00, 'R005', 'OS26-00000005', 2),
-    (1, '2026-09-23', 640000.00, 'R004', 'OS26-00000006', 1),
-    (1, '2026-09-22', 25000.00, 'R001', 'OS26-00000006', 2),
-    (1, '2026-09-22', 75000.00, 'R005', 'OS26-00000006', 2),
-    (1, '2026-10-03', 780000.00, 'R003', 'OS26-00000007', 1),
-    (2, '2026-10-03', 60000.00, 'R002', 'OS26-00000007', 2),
-    (1, '2026-10-03', 32000.00, 'R006', 'OS26-00000007', 2),
-    (2, '2026-10-14', 75000.00, 'R005', 'OS26-00000008', 1),
-    (1, '2026-10-14', 25000.00, 'R001', 'OS26-00000008', 2),
-    (1, '2026-10-21', 780000.00, 'R003', 'OS26-00000009', 1),
-    (1, '2026-10-28', 640000.00, 'R004', 'OS26-00000010', 1),
-    (2, '2026-11-05', 60000.00, 'R002', 'OS26-00000011', 1),
-    (2, '2026-11-06', 75000.00, 'R005', 'OS26-00000011', 2),
-    (1, '2026-09-09', 790000.00, 'R003', 'OS26-00000013', 1),
-    (2, '2026-09-08', 62000.00, 'R002', 'OS26-00000013', 2),
-    (2, '2026-09-25', 76000.00, 'R005', 'OS26-00000014', 1),
-    (1, '2026-09-25', 26000.00, 'R001', 'OS26-00000014', 2),
-    (1, '2026-10-10', 790000.00, 'R003', 'OS26-00000015', 1),
-    (2, '2026-10-10', 76000.00, 'R005', 'OS26-00000015', 1),
-    (2, '2026-10-22', 62000.00, 'R002', 'OS26-00000016', 1),
-    (1, '2026-10-22', 33000.00, 'R006', 'OS26-00000016', 1),
-    (1, '2026-10-29', 790000.00, 'R003', 'OS26-00000017', 1),
-    (1, '2026-09-16', 630000.00, 'R004', 'OS26-00000019', 1),
-    (2, '2026-10-06', 74000.00, 'R005', 'OS26-00000020', 1),
-    (2, '2026-10-07', 61000.00, 'R002', 'OS26-00000020', 2),
-    (1, '2026-10-06', 24000.00, 'R001', 'OS26-00000020', 3),
-    (1, '2026-10-20', 630000.00, 'R004', 'OS26-00000021', 1);
 
 INSERT INTO GARANTIAS (numero, fecha_inicio, fecha_fin, condiciones, estado, servicio, item) VALUES
     ('G01', '2026-09-15', '2027-03-15', 'Cubre desgaste prematuro de pastillas durante 6 meses', 'V', 'OS26-00000002', 1),
@@ -1450,6 +1526,65 @@ INSERT INTO DETALLE_COMPRAS (cantidad, precio_unidad, compra, repuesto) VALUES
     (5, 25000.00, 'C08', 'R006'),
     (4, 25000.00, 'C09', 'R006'),
     (10, 20000.00, 'C09', 'R001');
+
+-- Los consumos se registran despues de las compras y los traslados (la sede debe tener las unidades)
+-- y con los detalles aun en proceso. NULL: se toma el precio de venta del repuesto
+-- los demas precios son precios acordados por el gerente de la sede.
+INSERT INTO CONSUMOS (cantidad, fecha_uso, precio_unidad, repuesto, servicio, item) VALUES
+    (1, '2026-11-03', NULL, 'R001', 'OS26-00000001', 1),
+    (2, '2026-09-14', NULL, 'R002', 'OS26-00000002', 1),
+    (2, '2026-10-05', 62000.00, 'R002', 'OS26-00000003', 1),
+    (1, '2026-09-04', NULL, 'R003', 'OS26-00000005', 1),
+    (2, '2026-09-04', NULL, 'R005', 'OS26-00000005', 2),
+    (1, '2026-09-23', NULL, 'R004', 'OS26-00000006', 1),
+    (1, '2026-09-22', NULL, 'R001', 'OS26-00000006', 2),
+    (1, '2026-09-22', NULL, 'R005', 'OS26-00000006', 2),
+    (1, '2026-10-03', NULL, 'R003', 'OS26-00000007', 1),
+    (2, '2026-10-03', NULL, 'R002', 'OS26-00000007', 2),
+    (1, '2026-10-03', NULL, 'R006', 'OS26-00000007', 2),
+    (2, '2026-10-14', NULL, 'R005', 'OS26-00000008', 1),
+    (1, '2026-10-14', NULL, 'R001', 'OS26-00000008', 2),
+    (1, '2026-10-21', NULL, 'R003', 'OS26-00000009', 1),
+    (1, '2026-10-28', NULL, 'R004', 'OS26-00000010', 1),
+    (2, '2026-11-05', NULL, 'R002', 'OS26-00000011', 1),
+    (2, '2026-11-06', NULL, 'R005', 'OS26-00000011', 2),
+    (1, '2026-09-09', 790000.00, 'R003', 'OS26-00000013', 1),
+    (2, '2026-09-08', 62000.00, 'R002', 'OS26-00000013', 2),
+    (2, '2026-09-25', 76000.00, 'R005', 'OS26-00000014', 1),
+    (1, '2026-09-25', 26000.00, 'R001', 'OS26-00000014', 2),
+    (1, '2026-10-10', 790000.00, 'R003', 'OS26-00000015', 1),
+    (2, '2026-10-10', 76000.00, 'R005', 'OS26-00000015', 1),
+    (2, '2026-10-22', 62000.00, 'R002', 'OS26-00000016', 1),
+    (1, '2026-10-22', 33000.00, 'R006', 'OS26-00000016', 1),
+    (1, '2026-10-29', 790000.00, 'R003', 'OS26-00000017', 1),
+    (1, '2026-09-16', 630000.00, 'R004', 'OS26-00000019', 1),
+    (2, '2026-10-06', 74000.00, 'R005', 'OS26-00000020', 1),
+    (2, '2026-10-07', 61000.00, 'R002', 'OS26-00000020', 2),
+    (1, '2026-10-06', 24000.00, 'R001', 'OS26-00000020', 3),
+    (1, '2026-10-20', 630000.00, 'R004', 'OS26-00000021', 1);
+
+-- Los detalles con fecha de fin se finalizan despues de registrar sus consumos
+UPDATE DETALLE_ORDENES SET estado = 'F' WHERE fecha_fin IS NOT NULL;
+
+-- Las ordenes se cierran despues de tener sus detalles (para saltar las restricciones)
+UPDATE SERVICIOS SET estado = 'F', fecha_fin = '2026-09-15' WHERE numero = 'OS26-00000002';
+UPDATE SERVICIOS SET estado = 'F', fecha_fin = '2026-10-06' WHERE numero = 'OS26-00000003';
+UPDATE SERVICIOS SET estado = 'F', fecha_fin = '2026-09-08' WHERE numero = 'OS26-00000005';
+UPDATE SERVICIOS SET estado = 'F', fecha_fin = '2026-09-24' WHERE numero = 'OS26-00000006';
+UPDATE SERVICIOS SET estado = 'F', fecha_fin = '2026-10-07' WHERE numero = 'OS26-00000007';
+UPDATE SERVICIOS SET estado = 'F', fecha_fin = '2026-10-14' WHERE numero = 'OS26-00000008';
+UPDATE SERVICIOS SET estado = 'F', fecha_fin = '2026-10-24' WHERE numero = 'OS26-00000009';
+UPDATE SERVICIOS SET estado = 'F', fecha_fin = '2026-10-29' WHERE numero = 'OS26-00000010';
+UPDATE SERVICIOS SET estado = 'F', fecha_fin = '2026-11-06' WHERE numero = 'OS26-00000011';
+UPDATE SERVICIOS SET estado = 'C', fecha_fin = '2026-11-10' WHERE numero = 'OS26-00000012';
+UPDATE SERVICIOS SET estado = 'F', fecha_fin = '2026-09-12' WHERE numero = 'OS26-00000013';
+UPDATE SERVICIOS SET estado = 'F', fecha_fin = '2026-09-25' WHERE numero = 'OS26-00000014';
+UPDATE SERVICIOS SET estado = 'F', fecha_fin = '2026-10-15' WHERE numero = 'OS26-00000015';
+UPDATE SERVICIOS SET estado = 'F', fecha_fin = '2026-10-23' WHERE numero = 'OS26-00000016';
+UPDATE SERVICIOS SET estado = 'F', fecha_fin = '2026-10-31' WHERE numero = 'OS26-00000017';
+UPDATE SERVICIOS SET estado = 'F', fecha_fin = '2026-09-17' WHERE numero = 'OS26-00000019';
+UPDATE SERVICIOS SET estado = 'F', fecha_fin = '2026-10-07' WHERE numero = 'OS26-00000020';
+UPDATE SERVICIOS SET estado = 'F', fecha_fin = '2026-10-21' WHERE numero = 'OS26-00000021';
 
 INSERT INTO MOVIMIENTOS (numero, fecha, valor, descripcion, estado) VALUES
     ('M01', '2026-09-15', 340000.00, 'Cobro orden de servicio DEF456', 'P'),
@@ -1545,6 +1680,10 @@ INSERT INTO DETALLE_ORDENES (item, valor_cobrado, estado, fecha_inicio, fecha_fi
 -- Nulidad: toda garantia debe tener fecha de fin
 INSERT INTO GARANTIAS (numero, fecha_inicio, fecha_fin, condiciones, estado, servicio, item) VALUES
     ('G04', '2026-06-01', NULL, 'Sin fecha de fin', 'V', 'OS26-00000001', 1);
+
+-- Atributo: el precio de venta de un repuesto debe ser mayor a cero
+INSERT INTO REPUESTOS (serie, tipo, nombre, precio_venta) VALUES
+    ('R099', 'Filtro', 'Filtro de aire', 0);
 
 -- Estructura JSON: el diagnostico debe traer los sintomas
 INSERT INTO DETALLE_ORDENES (item, valor_cobrado, estado, fecha_inicio, fecha_fin, catalogo_servicio, servicio, tecnico, horas_trabajadas, diagnostico) VALUES
@@ -1917,6 +2056,88 @@ END;
 $$ LANGUAGE plpgsql;
 
 
+--Registra un repuesto consumido en un detalle. Lo registran el tecnico asignado al detalle
+--o el gerente de la sede de la orden. Solo el gerente puede indicar el precio por unidad
+--si no lo indica (NULL), tg_1_CONSUMOS_bi toma el precio de venta del repuesto.
+CREATE OR REPLACE FUNCTION SV_SERVICIOS.ad_consumo(empleado VARCHAR, servicio VARCHAR, item INTEGER, repuesto VARCHAR, cantidad INTEGER, precio_unidad NUMERIC)
+RETURNS VOID AS $$
+DECLARE
+    es_gerente BOOLEAN;
+BEGIN
+    SELECT e.cargo = 'G' INTO es_gerente
+    FROM DETALLE_ORDENES d
+    JOIN SERVICIOS s ON s.numero = d.servicio
+    JOIN EMPLEADOS e ON e.persona = ad_consumo.empleado
+    WHERE d.servicio = ad_consumo.servicio
+        AND d.item = ad_consumo.item
+        AND ((e.cargo = 'G' AND e.sede = s.sede) OR d.tecnico = e.persona);
+
+    IF NOT FOUND THEN
+        RAISE EXCEPTION 'El detalle no existe o el empleado no es su tecnico ni el gerente de la sede';
+    END IF;
+
+    IF NOT es_gerente AND ad_consumo.precio_unidad IS NOT NULL THEN
+        RAISE EXCEPTION 'Solo el gerente de la sede puede indicar el precio del repuesto';
+    END IF;
+
+    INSERT INTO CONSUMOS(cantidad, precio_unidad, repuesto, servicio, item)
+    VALUES(ad_consumo.cantidad, ad_consumo.precio_unidad, ad_consumo.repuesto, ad_consumo.servicio, ad_consumo.item);
+END;
+$$ LANGUAGE plpgsql;
+
+
+--Corrige la cantidad de un repuesto consumido. Lo hace el tecnico asignado al detalle o el gerente de la sede.
+CREATE OR REPLACE FUNCTION SV_SERVICIOS.up_consumo(empleado VARCHAR, servicio VARCHAR, item INTEGER, repuesto VARCHAR, cantidad INTEGER)
+RETURNS VOID AS $$
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM DETALLE_ORDENES d
+                    JOIN SERVICIOS s ON s.numero = d.servicio
+                    JOIN EMPLEADOS e ON e.persona = up_consumo.empleado
+                    WHERE d.servicio = up_consumo.servicio
+                        AND d.item = up_consumo.item
+                        AND ((e.cargo = 'G' AND e.sede = s.sede) OR d.tecnico = e.persona)) THEN
+        RAISE EXCEPTION 'El detalle no existe o el empleado no es su tecnico ni el gerente de la sede';
+    END IF;
+
+    UPDATE CONSUMOS co
+    SET cantidad = up_consumo.cantidad
+    WHERE co.servicio = up_consumo.servicio
+        AND co.item = up_consumo.item
+        AND co.repuesto = up_consumo.repuesto;
+
+    IF NOT FOUND THEN
+        RAISE EXCEPTION 'El repuesto no esta registrado como consumo del detalle';
+    END IF;
+END;
+$$ LANGUAGE plpgsql;
+
+
+--Quita un repuesto consumido (no se uso)
+--Lo hace el tecnico asignado al detalle o el gerente de la sede.
+CREATE OR REPLACE FUNCTION SV_SERVICIOS.de_consumo(empleado VARCHAR, servicio VARCHAR, item INTEGER, repuesto VARCHAR)
+RETURNS VOID AS $$
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM DETALLE_ORDENES d
+                    JOIN SERVICIOS s ON s.numero = d.servicio
+                    JOIN EMPLEADOS e ON e.persona = de_consumo.empleado
+                    WHERE d.servicio = de_consumo.servicio
+                        AND d.item = de_consumo.item
+                        AND ((e.cargo = 'G' AND e.sede = s.sede) OR d.tecnico = e.persona)) THEN
+        RAISE EXCEPTION 'El detalle no existe o el empleado no es su tecnico ni el gerente de la sede';
+    END IF;
+
+    DELETE FROM CONSUMOS co
+    WHERE co.servicio = de_consumo.servicio
+        AND co.item = de_consumo.item
+        AND co.repuesto = de_consumo.repuesto;
+
+    IF NOT FOUND THEN
+        RAISE EXCEPTION 'El repuesto no esta registrado como consumo del detalle';
+    END IF;
+END;
+$$ LANGUAGE plpgsql;
+
+
 --Los servicios no se eliminan
 CREATE OR REPLACE FUNCTION SV_SERVICIOS.de(empleado VARCHAR, numero VARCHAR)
 RETURNS VOID AS $$
@@ -1927,7 +2148,7 @@ $$ LANGUAGE plpgsql;
 
 
 /* Valor total de un servicio (atributo derivado /valorTotal):
-la suma de los valores cobrados en sus detalles mas la suma de (cantidad x precio)
+la suma de los valores cobrados en sus detalles mas la suma de (cantidad x precio por unidad)
 de los repuestos consumidos en ellos. No se cuentan los detalles cancelados. */
 CREATE OR REPLACE FUNCTION SV_SERVICIOS.co_valorTotal(empleado VARCHAR, numero VARCHAR)
 RETURNS NUMERIC AS $$
@@ -1946,7 +2167,7 @@ BEGIN
     FROM DETALLE_ORDENES d
     WHERE d.servicio = co_valorTotal.numero AND d.estado <> 'C';
 
-    SELECT COALESCE(SUM(co.cantidad * co.precio), 0) INTO total_repuestos
+    SELECT COALESCE(SUM(co.cantidad * co.precio_unidad), 0) INTO total_repuestos
     FROM CONSUMOS co
     JOIN DETALLE_ORDENES d ON d.servicio = co.servicio AND d.item = co.item
     WHERE co.servicio = co_valorTotal.numero AND d.estado <> 'C';
@@ -2200,6 +2421,9 @@ DROP FUNCTION IF EXISTS SV_SERVICIOS.de(VARCHAR, VARCHAR);
 DROP FUNCTION IF EXISTS SV_SERVICIOS.up_detalle(VARCHAR, VARCHAR, INTEGER, VARCHAR, NUMERIC);
 DROP FUNCTION IF EXISTS SV_SERVICIOS.up_diagnostico(VARCHAR, VARCHAR, INTEGER, JSONB);
 DROP FUNCTION IF EXISTS SV_SERVICIOS.ad_recomendacion(VARCHAR, VARCHAR, INTEGER, VARCHAR);
+DROP FUNCTION IF EXISTS SV_SERVICIOS.ad_consumo(VARCHAR, VARCHAR, INTEGER, VARCHAR, INTEGER, NUMERIC);
+DROP FUNCTION IF EXISTS SV_SERVICIOS.up_consumo(VARCHAR, VARCHAR, INTEGER, VARCHAR, INTEGER);
+DROP FUNCTION IF EXISTS SV_SERVICIOS.de_consumo(VARCHAR, VARCHAR, INTEGER, VARCHAR);
 DROP FUNCTION IF EXISTS SV_SERVICIOS.co_valorTotal(VARCHAR, VARCHAR);
 DROP FUNCTION IF EXISTS SV_SERVICIOS.co_enProceso(VARCHAR);
 DROP FUNCTION IF EXISTS SV_SERVICIOS.co_estado(VARCHAR);
@@ -2294,6 +2518,30 @@ SELECT SV_SERVICIOS.up_diagnostico('2020202020', 'OS26-00000001', 1,
 SELECT SV_SERVICIOS.ad_recomendacion('2020202020', 'OS26-00000001', 1, 'revisar nivel cada 1000 km');
 SELECT SV_SERVICIOS.ad_recomendacion('2020202020', 'OS26-00000001', 1, 'cambiar filtro en el proximo servicio');
 SELECT diagnostico FROM DETALLE_ORDENES WHERE servicio = 'OS26-00000001' AND item = 1;
+
+-- Caso 16: La tecnica 5050505050 registra 1 pastilla de freno (R002) en su trabajo en proceso
+-- (item 2 de OS26-00000001) sin indicar precio: queda el precio de venta (60000) y la fecha de hoy.
+-- Las pastillas de S01 bajan de 6 a 5
+SELECT cantidad FROM INVENTARIO WHERE sede = 'S01' AND repuesto = 'R002';
+SELECT SV_SERVICIOS.ad_consumo('5050505050', 'OS26-00000001', 2, 'R002', 1, NULL);
+SELECT * FROM CONSUMOS WHERE servicio = 'OS26-00000001' AND item = 2;
+SELECT cantidad FROM INVENTARIO WHERE sede = 'S01' AND repuesto = 'R002';
+
+-- Caso 17: La gerente de S01 (3030303030) registra 1 liquido de frenos (R006) con descuento (28000)
+-- y 2 galones de aceite (R005) con precio NULL: el aceite queda al precio de venta (75000)
+SELECT SV_SERVICIOS.ad_consumo('3030303030', 'OS26-00000001', 2, 'R006', 1, 28000);
+SELECT SV_SERVICIOS.ad_consumo('3030303030', 'OS26-00000001', 2, 'R005', 2, NULL);
+SELECT repuesto, cantidad, precio_unidad FROM CONSUMOS WHERE servicio = 'OS26-00000001' AND item = 2 ORDER BY repuesto;
+
+-- Caso 18: La tecnica corrige el aceite a 3 galones y quita el liquido de frenos, que no uso.
+-- El liquido de frenos de S01 vuelve a 4 unidades
+SELECT SV_SERVICIOS.up_consumo('5050505050', 'OS26-00000001', 2, 'R005', 3);
+SELECT SV_SERVICIOS.de_consumo('5050505050', 'OS26-00000001', 2, 'R006');
+SELECT repuesto, cantidad, precio_unidad FROM CONSUMOS WHERE servicio = 'OS26-00000001' AND item = 2 ORDER BY repuesto;
+SELECT cantidad FROM INVENTARIO WHERE sede = 'S01' AND repuesto = 'R006';
+
+-- Caso 19: Valor total de OS26-00000001: 160000 + 220000 + (1 x 25000) + (1 x 60000) + (3 x 75000) = 690000
+SELECT SV_SERVICIOS.co_valorTotal('3030303030', 'OS26-00000001');
 
 
 --ComponentesNoOK
@@ -2399,6 +2647,45 @@ SELECT SV_SERVICIOS.up_diagnostico('5050505050', 'OS26-00000001', 2,
 -- CK_DETALLE_ORDENES_DIAGNOSTICO rechaza el update
 SELECT SV_SERVICIOS.up_diagnostico('5050505050', 'OS26-00000001', 2,
     '{"sintomas": ["chirrido"], "hallazgos": "Pastillas gastadas", "costo": 50000}');
+
+-- Caso 26: S01 no tiene 50 kits de empaques de motor (R003)
+-- tg_2_CONSUMOS_bi lanza 'No hay unidades suficientes del repuesto en la sede'
+SELECT SV_SERVICIOS.ad_consumo('5050505050', 'OS26-00000001', 2, 'R003', 50, NULL);
+
+-- Caso 27: La tecnica no puede indicar el precio del repuesto
+-- ad_consumo lanza 'Solo el gerente de la sede puede indicar el precio del repuesto'
+SELECT SV_SERVICIOS.ad_consumo('5050505050', 'OS26-00000001', 2, 'R001', 1, 10000);
+
+-- Caso 28: El tecnico 2020202020 no esta asignado al item 2 de OS26-00000001
+-- ad_consumo lanza 'El detalle no existe o el empleado no es su tecnico ni el gerente de la sede'
+SELECT SV_SERVICIOS.ad_consumo('2020202020', 'OS26-00000001', 2, 'R001', 1, NULL);
+
+-- Caso 29: La gerente de S02 no registra consumos en una orden de S01
+-- ad_consumo lanza 'El detalle no existe o el empleado no es su tecnico ni el gerente de la sede'
+SELECT SV_SERVICIOS.ad_consumo('8080808080', 'OS26-00000001', 2, 'R001', 1, NULL);
+
+-- Caso 30: El item 1 de OS26-00000001 ya esta finalizado, no se le registran consumos
+-- tg_1_CONSUMOS_bi lanza 'Solo se registran consumos en detalles en proceso'
+SELECT SV_SERVICIOS.ad_consumo('3030303030', 'OS26-00000001', 1, 'R005', 1, NULL);
+
+-- Caso 31: Los consumos de un detalle finalizado no se modifican ni se eliminan
+-- tg_1_CONSUMOS_bu lanza 'Solo se modifican los consumos de detalles en proceso'
+-- tg_1_CONSUMOS_bd lanza 'Solo se eliminan los consumos de detalles en proceso'
+SELECT SV_SERVICIOS.up_consumo('3030303030', 'OS26-00000001', 1, 'R001', 2);
+SELECT SV_SERVICIOS.de_consumo('2020202020', 'OS26-00000002', 1, 'R002');
+
+-- Caso 32: De un consumo no cambian el precio ni el repuesto
+-- tg_1_CONSUMOS_bu lanza 'De un consumo solo se puede modificar la cantidad'
+UPDATE CONSUMOS SET precio_unidad = 1000 WHERE servicio = 'OS26-00000001' AND item = 2 AND repuesto = 'R002';
+UPDATE CONSUMOS SET repuesto = 'R001' WHERE servicio = 'OS26-00000001' AND item = 2 AND repuesto = 'R002';
+
+-- Caso 33: La cantidad corregida no puede superar el inventario de la sede
+-- tg_1_CONSUMOS_bu lanza 'No hay unidades suficientes del repuesto en la sede'
+SELECT SV_SERVICIOS.up_consumo('5050505050', 'OS26-00000001', 2, 'R002', 100);
+
+-- Caso 34: No se puede corregir un repuesto que no esta en el detalle
+-- up_consumo lanza 'El repuesto no esta registrado como consumo del detalle'
+SELECT SV_SERVICIOS.up_consumo('5050505050', 'OS26-00000001', 2, 'R004', 1);
 */
 
 
@@ -2422,6 +2709,12 @@ co_serviciosEnProcesoSede(gerente VARCHAR) : REFCURSOR
     Ordenes en proceso de su sede
 co_estadoServicioVehiculo(placa VARCHAR) : REFCURSOR
     Avance del servicio en proceso de un vehiculo
+ad_consumo_servicio(gerente VARCHAR, servicio VARCHAR, item INTEGER, repuesto VARCHAR, cantidad INTEGER, precio_unidad NUMERIC) : VOID
+    Registra un repuesto usado en un trabajo en proceso de su sede; puede indicar el precio o NULL (precio de venta)
+up_consumo_servicio(gerente VARCHAR, servicio VARCHAR, item INTEGER, repuesto VARCHAR, cantidad INTEGER) : VOID
+    Corrige la cantidad de un repuesto usado en un trabajo en proceso de su sede
+de_consumo_servicio(gerente VARCHAR, servicio VARCHAR, item INTEGER, repuesto VARCHAR) : VOID
+    Quita un repuesto que no se uso en un trabajo en proceso de su sede
 -- Compras
 ad_compra(gerente VARCHAR, proveedor VARCHAR) : VARCHAR
     Registra una compra de su sede y devuelve su numero
@@ -2462,6 +2755,12 @@ up_diagnostico_servicio(tecnico VARCHAR, servicio VARCHAR, item INTEGER, diagnos
     Registra el diagnostico de un trabajo asignado a el
 ad_recomendacion_servicio(tecnico VARCHAR, servicio VARCHAR, item INTEGER, recomendacion VARCHAR) : VOID
     Agrega una recomendacion al diagnostico de un trabajo asignado a el
+ad_consumo_servicio(tecnico VARCHAR, servicio VARCHAR, item INTEGER, repuesto VARCHAR, cantidad INTEGER) : VOID
+    Registra un repuesto usado en un trabajo en proceso asignado a el, al precio de venta
+up_consumo_servicio(tecnico VARCHAR, servicio VARCHAR, item INTEGER, repuesto VARCHAR, cantidad INTEGER) : VOID
+    Corrige la cantidad de un repuesto usado en un trabajo en proceso asignado a el
+de_consumo_servicio(tecnico VARCHAR, servicio VARCHAR, item INTEGER, repuesto VARCHAR) : VOID
+    Quita un repuesto que no se uso en un trabajo en proceso asignado a el
 -- Compras
 co_valorTotalCompra(tecnico VARCHAR, numero VARCHAR) : NUMERIC
     Valor total de una compra de su sede
@@ -2531,6 +2830,30 @@ $$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public;
 
 
 
+
+
+CREATE OR REPLACE FUNCTION SV_GERENTE.ad_consumo_servicio(gerente VARCHAR, servicio VARCHAR, item INTEGER, repuesto VARCHAR, cantidad INTEGER, precio_unidad NUMERIC)
+RETURNS VOID AS $$
+BEGIN
+    PERFORM SV_SERVICIOS.ad_consumo(ad_consumo_servicio.gerente, ad_consumo_servicio.servicio, ad_consumo_servicio.item, ad_consumo_servicio.repuesto, ad_consumo_servicio.cantidad, ad_consumo_servicio.precio_unidad);
+END;
+$$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public;
+
+
+CREATE OR REPLACE FUNCTION SV_GERENTE.up_consumo_servicio(gerente VARCHAR, servicio VARCHAR, item INTEGER, repuesto VARCHAR, cantidad INTEGER)
+RETURNS VOID AS $$
+BEGIN
+    PERFORM SV_SERVICIOS.up_consumo(up_consumo_servicio.gerente, up_consumo_servicio.servicio, up_consumo_servicio.item, up_consumo_servicio.repuesto, up_consumo_servicio.cantidad);
+END;
+$$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public;
+
+
+CREATE OR REPLACE FUNCTION SV_GERENTE.de_consumo_servicio(gerente VARCHAR, servicio VARCHAR, item INTEGER, repuesto VARCHAR)
+RETURNS VOID AS $$
+BEGIN
+    PERFORM SV_SERVICIOS.de_consumo(de_consumo_servicio.gerente, de_consumo_servicio.servicio, de_consumo_servicio.item, de_consumo_servicio.repuesto);
+END;
+$$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public;
 
 
 CREATE OR REPLACE FUNCTION SV_GERENTE.ad_compra(gerente VARCHAR, proveedor VARCHAR)
@@ -2680,6 +3003,31 @@ END;
 $$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public;
 
 
+--El tecnico no indica el precio: siempre se toma el precio de venta del repuesto.
+CREATE OR REPLACE FUNCTION SV_TECNICO.ad_consumo_servicio(tecnico VARCHAR, servicio VARCHAR, item INTEGER, repuesto VARCHAR, cantidad INTEGER)
+RETURNS VOID AS $$
+BEGIN
+    PERFORM SV_SERVICIOS.ad_consumo(ad_consumo_servicio.tecnico, ad_consumo_servicio.servicio, ad_consumo_servicio.item, ad_consumo_servicio.repuesto, ad_consumo_servicio.cantidad, NULL);
+END;
+$$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public;
+
+
+CREATE OR REPLACE FUNCTION SV_TECNICO.up_consumo_servicio(tecnico VARCHAR, servicio VARCHAR, item INTEGER, repuesto VARCHAR, cantidad INTEGER)
+RETURNS VOID AS $$
+BEGIN
+    PERFORM SV_SERVICIOS.up_consumo(up_consumo_servicio.tecnico, up_consumo_servicio.servicio, up_consumo_servicio.item, up_consumo_servicio.repuesto, up_consumo_servicio.cantidad);
+END;
+$$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public;
+
+
+CREATE OR REPLACE FUNCTION SV_TECNICO.de_consumo_servicio(tecnico VARCHAR, servicio VARCHAR, item INTEGER, repuesto VARCHAR)
+RETURNS VOID AS $$
+BEGIN
+    PERFORM SV_SERVICIOS.de_consumo(de_consumo_servicio.tecnico, de_consumo_servicio.servicio, de_consumo_servicio.item, de_consumo_servicio.repuesto);
+END;
+$$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public;
+
+
 
 CREATE OR REPLACE FUNCTION SV_TECNICO.co_valorTotalCompra(tecnico VARCHAR, numero VARCHAR)
 RETURNS NUMERIC AS $$
@@ -2742,6 +3090,12 @@ DROP FUNCTION IF EXISTS SV_TECNICO.co_valorTotalServicio(VARCHAR, VARCHAR);
 DROP FUNCTION IF EXISTS SV_TECNICO.up_detalle_servicio(VARCHAR, VARCHAR, INTEGER, VARCHAR, NUMERIC);
 DROP FUNCTION IF EXISTS SV_TECNICO.up_diagnostico_servicio(VARCHAR, VARCHAR, INTEGER, JSONB);
 DROP FUNCTION IF EXISTS SV_TECNICO.ad_recomendacion_servicio(VARCHAR, VARCHAR, INTEGER, VARCHAR);
+DROP FUNCTION IF EXISTS SV_GERENTE.ad_consumo_servicio(VARCHAR, VARCHAR, INTEGER, VARCHAR, INTEGER, NUMERIC);
+DROP FUNCTION IF EXISTS SV_GERENTE.up_consumo_servicio(VARCHAR, VARCHAR, INTEGER, VARCHAR, INTEGER);
+DROP FUNCTION IF EXISTS SV_GERENTE.de_consumo_servicio(VARCHAR, VARCHAR, INTEGER, VARCHAR);
+DROP FUNCTION IF EXISTS SV_TECNICO.ad_consumo_servicio(VARCHAR, VARCHAR, INTEGER, VARCHAR, INTEGER);
+DROP FUNCTION IF EXISTS SV_TECNICO.up_consumo_servicio(VARCHAR, VARCHAR, INTEGER, VARCHAR, INTEGER);
+DROP FUNCTION IF EXISTS SV_TECNICO.de_consumo_servicio(VARCHAR, VARCHAR, INTEGER, VARCHAR);
 DROP FUNCTION IF EXISTS SV_GERENTE.ad_compra(VARCHAR, VARCHAR);
 DROP FUNCTION IF EXISTS SV_GERENTE.up_compra(VARCHAR, VARCHAR, VARCHAR);
 DROP FUNCTION IF EXISTS SV_GERENTE.de_compra(VARCHAR, VARCHAR);
@@ -2980,11 +3334,25 @@ Las horas trabajadas deben ser mayores a cero.
 CK_DETALLE_ORDENES_HORAS_TRABAJADAS
 El tecnico agrega recomendaciones al diagnostico de su trabajo sin reescribirlo.
 SV_SERVICIOS.ad_recomendacion (componente), CK_DETALLE_ORDENES_DIAGNOSTICO
+Los repuestos usados en un detalle los registra el tecnico asignado o el gerente de la sede;
+solo el gerente puede indicar un precio por unidad distinto al precio de venta.
+SV_SERVICIOS.ad_consumo (componente)
+Solo se consumen repuestos en detalles en proceso. Si no se indica el precio por unidad,
+se toma el precio de venta del repuesto. La fecha de uso es la de hoy.
+tg_1_CONSUMOS_bi (tg.automatiza), valor por omision de fecha_uso, CK_REPUESTOS_PRECIO_VENTA
+La fecha de uso no puede ser futura y la sede de la orden debe tener en su inventario la cantidad consumida.
+tg_2_CONSUMOS_bi (tg.restringe), CK_CONSUMOS_CANTIDAD
+Mientras el detalle esta en proceso, de un consumo solo se corrige la cantidad; si aumenta,
+la sede debe tener las unidades adicionales. El precio cobrado no cambia.
+SV_SERVICIOS.up_consumo (componente), tg_1_CONSUMOS_bu (tg.restringe)
 -
 Eliminacion
 -------------------
 No esta permitido eliminar un servicio; un servicio que no continua se cancela.
-tg_2_SERVICIOS_bd (tg.restringe) */
+tg_2_SERVICIOS_bd (tg.restringe)
+Un repuesto que no se uso se quita del detalle mientras este en proceso; sus unidades vuelven al inventario.
+Al cancelar la orden, los consumos que quedan son repuestos gastados: no se borran ni se cobran.
+SV_SERVICIOS.de_consumo (componente), tg_1_CONSUMOS_bd (tg.restringe) */
 
 
 
