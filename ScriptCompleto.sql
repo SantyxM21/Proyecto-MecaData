@@ -90,10 +90,11 @@ CREATE TABLE GARANTIAS(
     numero VARCHAR(10) NOT NULL,
     fecha_inicio DATE NOT NULL,
     fecha_fin DATE NOT NULL,
-    condiciones VARCHAR(200) NOT NULL,
+    condiciones JSONB NOT NULL,
     estado T_ESTADO_GARANTIA NOT NULL, 
     servicio T_NUMERO_ORDEN NOT NULL,
-    item INTEGER NOT NULL
+    item INTEGER NOT NULL,
+    km_inicio INTEGER NOT NULL
 );
 
 CREATE TABLE SERVICIOS(
@@ -110,7 +111,8 @@ CREATE TABLE CATALOGO_SERVICIOS(
     nombre VARCHAR(50) NOT NULL,
     descripcion VARCHAR(200) NOT NULL,
     precio_base T_MONEDA NOT NULL,
-    tiempo_medio NUMERIC NOT NULL
+    tiempo_medio NUMERIC NOT NULL,
+    garantia JSONB
 );
 
 CREATE TABLE OFERTAS_SERVICIOS(
@@ -220,6 +222,33 @@ ALTER TABLE CATALOGO_SERVICIOS ADD CONSTRAINT CK_CATALOGO_SERVICIOS_PRECIO_BASE
 ALTER TABLE CATALOGO_SERVICIOS ADD CONSTRAINT CK_CATALOGO_SERVICIOS_TIEMPO_MEDIO
     CHECK (tiempo_medio > 0);
 
+--Estructura de la garantia: objeto con descripcion (texto no vacio), cobertura
+--(objeto con meses [numero mayor que 0] y km [nulo o numero mayor que 0])
+--y exclusiones (arreglo de textos). No se admiten otras llaves en ningun nivel.
+--En un CHECK no hay subconsultas: cada elemento de un arreglo o llave se revisa con jsonpath
+--(jsonb_path_exists con silent = true para que no falle si el JSON no es un objeto).
+--COALESCE(..., FALSE): si una parte da NULL (llave ausente) el CHECK daria NULL y pasaria.
+ALTER TABLE CATALOGO_SERVICIOS ADD CONSTRAINT CK_CATALOGO_SERVICIOS_GARANTIA
+    CHECK (garantia IS NULL OR COALESCE(
+        jsonb_typeof(garantia) = 'object'
+        AND garantia ?& ARRAY['descripcion', 'cobertura', 'exclusiones']
+        AND jsonb_path_exists(garantia,
+            '$.descripcion ? (@.type() == "string" && @ != "")', '{}', true)
+        AND jsonb_typeof(garantia -> 'cobertura') = 'object'
+        AND (garantia -> 'cobertura') ?& ARRAY['meses', 'km']
+        AND jsonb_path_exists(garantia,
+            '$.cobertura.meses ? (@.type() == "number" && @ > 0)', '{}', true)
+        AND jsonb_path_exists(garantia,
+            '$.cobertura.km ? (@ == null || (@.type() == "number" && @ > 0))', '{}', true)
+        AND jsonb_typeof(garantia -> 'exclusiones') = 'array'
+        AND NOT jsonb_path_exists(garantia,
+            '$.exclusiones[*] ? (@.type() != "string")', '{}', true)
+        AND NOT jsonb_path_exists(garantia,
+            '$.keyvalue() ? (@.key != "descripcion" && @.key != "cobertura" && @.key != "exclusiones")', '{}', true)
+        AND NOT jsonb_path_exists(garantia,
+            '$.cobertura.keyvalue() ? (@.key != "meses" && @.key != "km")', '{}', true)
+    , FALSE));
+
 ALTER TABLE OFERTAS_SERVICIOS ADD CONSTRAINT CK_OFERTAS_SERVICIOS_PRECIO_LOCAL
     CHECK (precio_local > 0);
 
@@ -259,6 +288,39 @@ ALTER TABLE CONSUMOS ADD CONSTRAINT CK_CONSUMOS_CANTIDAD
 
 ALTER TABLE DETALLE_COMPRAS ADD CONSTRAINT CK_DETALLE_COMPRAS_CANTIDAD
     CHECK (cantidad > 0);
+
+ALTER TABLE GARANTIAS ADD CONSTRAINT CK_GARANTIAS_KM_INICIO 
+    CHECK (km_inicio >= 0);
+
+--Estructura de las condiciones: objeto con descripcion (texto no vacio), cobertura
+--(objeto con meses [numero mayor que 0] y km [nulo o numero mayor que 0]), piezas
+--(arreglo de textos) y exclusiones (arreglo de textos). No se admiten otras llaves en ningun nivel.
+--En un CHECK no hay subconsultas: cada elemento de un arreglo o llave se revisa con jsonpath
+--(jsonb_path_exists con silent = true para que no falle si el JSON no es un objeto).
+--COALESCE(..., FALSE): si una parte da NULL (llave ausente) el CHECK daria NULL y pasaria.
+ALTER TABLE GARANTIAS ADD CONSTRAINT CK_GARANTIAS_CONDICIONES
+    CHECK (COALESCE(
+        jsonb_typeof(condiciones) = 'object'
+        AND condiciones ?& ARRAY['descripcion', 'cobertura', 'piezas', 'exclusiones']
+        AND jsonb_path_exists(condiciones,
+            '$.descripcion ? (@.type() == "string" && @ != "")', '{}', true)
+        AND jsonb_typeof(condiciones -> 'cobertura') = 'object'
+        AND (condiciones -> 'cobertura') ?& ARRAY['meses', 'km']
+        AND jsonb_path_exists(condiciones,
+            '$.cobertura.meses ? (@.type() == "number" && @ > 0)', '{}', true)
+        AND jsonb_path_exists(condiciones,
+            '$.cobertura.km ? (@ == null || (@.type() == "number" && @ > 0))', '{}', true)
+        AND jsonb_typeof(condiciones -> 'piezas') = 'array'
+        AND NOT jsonb_path_exists(condiciones,
+            '$.piezas[*] ? (@.type() != "string")', '{}', true)
+        AND jsonb_typeof(condiciones -> 'exclusiones') = 'array'
+        AND NOT jsonb_path_exists(condiciones,
+            '$.exclusiones[*] ? (@.type() != "string")', '{}', true)
+        AND NOT jsonb_path_exists(condiciones,
+            '$.keyvalue() ? (@.key != "descripcion" && @.key != "cobertura" && @.key != "piezas" && @.key != "exclusiones")', '{}', true)
+        AND NOT jsonb_path_exists(condiciones,
+            '$.cobertura.keyvalue() ? (@.key != "meses" && @.key != "km")', '{}', true)
+    , FALSE));
 
 --Primarias
 ALTER TABLE AUTOMOVILES ADD CONSTRAINT PK_AUTOMOVILES
@@ -531,11 +593,16 @@ DROP DOMAIN IF EXISTS T_NUMERO_ORDEN;
 */
 
 
---DISPARADOERS
+--DISPARADORES
 
     --Valores por omision
 ALTER TABLE SERVICIOS ALTER COLUMN fecha_inicio SET DEFAULT CURRENT_DATE;
 ALTER TABLE SERVICIOS ALTER COLUMN estado SET DEFAULT 'E'; --E: En proceso
+
+ALTER TABLE GARANTIAS ALTER COLUMN estado SET DEFAULT 'V'; --V: Vigente
+ALTER TABLE MOVIMIENTOS ALTER COLUMN fecha SET DEFAULT CURRENT_DATE;
+
+ALTER TABLE CONSUMOS ALTER COLUMN fecha_uso SET DEFAULT CURRENT_DATE;
 
 --Consecutivo del numero de la orden (OSAA-########) con secuencia.
 CREATE SEQUENCE SQ_SERVICIOS_numero OWNED BY SERVICIOS.numero;
@@ -543,6 +610,16 @@ SELECT setval('SQ_SERVICIOS_numero',
                 (SELECT COALESCE(MAX(SPLIT_PART(numero, '-', 2)::INTEGER), 0) + 1 FROM SERVICIOS), false);
 ALTER TABLE SERVICIOS ALTER COLUMN numero SET DEFAULT
     'OS' || TO_CHAR(CURRENT_DATE, 'YY') || '-' || LPAD(nextval('SQ_SERVICIOS_numero')::TEXT, 8, '0');
+
+
+CREATE SEQUENCE SQ_GARANTIAS_numero OWNED BY GARANTIAS.numero;
+SELECT setval('SQ_GARANTIAS_numero', (SELECT COALESCE(MAX(SUBSTRING(numero FROM 2)::INTEGER), 0) + 1 FROM GARANTIAS), false);
+ALTER TABLE GARANTIAS ALTER COLUMN numero SET DEFAULT 'G' || LPAD(nextval('SQ_GARANTIAS_numero')::TEXT, 2, '0');
+
+
+CREATE SEQUENCE SQ_MOVIMIENTOS_numero OWNED BY MOVIMIENTOS.numero;
+SELECT setval('SQ_MOVIMIENTOS_numero', (SELECT COALESCE(MAX(SUBSTRING(numero FROM 2)::INTEGER), 0) + 1 FROM MOVIMIENTOS), false);
+ALTER TABLE MOVIMIENTOS ALTER COLUMN numero SET DEFAULT 'M' || LPAD(nextval('SQ_MOVIMIENTOS_numero')::TEXT, 2, '0');
 
     --Adicionar
 
@@ -974,7 +1051,148 @@ CREATE TRIGGER tg_1_COBROS_bu
     FOR EACH ROW
     EXECUTE FUNCTION fc_tg_1_COBROS_bu();
 
+
+-- CONSUMOS: solo en detalles en proceso y con existencias suficientes en la sede de la orden.
+CREATE OR REPLACE FUNCTION fc_tg_1_CONSUMOS_bi() RETURNS TRIGGER AS
+$$
+DECLARE
+    sede_servicio VARCHAR;
+    disponible NUMERIC;
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM DETALLE_ORDENES d
+                    WHERE d.servicio = NEW.servicio AND d.item = NEW.item AND d.estado = 'E') THEN
+        RAISE EXCEPTION 'Solo se pueden registrar consumos en detalles en proceso';
+    END IF;
+
+    SELECT s.sede INTO sede_servicio 
+    FROM SERVICIOS s 
+    WHERE s.numero = NEW.servicio;
+
+    SELECT COALESCE(SUM(i.cantidad), 0) INTO disponible
+    FROM INVENTARIO i WHERE i.sede = sede_servicio AND i.repuesto = NEW.repuesto;
+
+    IF disponible < NEW.cantidad THEN
+        RAISE EXCEPTION 'La sede no tiene existencias suficientes del repuesto % (disponibles: %)', NEW.repuesto, disponible;
+    END IF;
+
+    RETURN NEW;
+END;
+$$ LANGUAGE plpgsql;
+
+CREATE TRIGGER tg_1_CONSUMOS_bi
+    BEFORE INSERT ON CONSUMOS
+    FOR EACH ROW EXECUTE FUNCTION fc_tg_1_CONSUMOS_bi();
+
+-- Los consumos no se modifican.
+CREATE OR REPLACE FUNCTION fc_tg_1_CONSUMOS_bu() RETURNS TRIGGER AS
+$$
+BEGIN
+    RAISE EXCEPTION 'Los consumos no se pueden modificar';
+END;
+$$ LANGUAGE plpgsql;
+
+CREATE TRIGGER tg_1_CONSUMOS_bu
+    BEFORE UPDATE ON CONSUMOS
+    FOR EACH ROW EXECUTE FUNCTION fc_tg_1_CONSUMOS_bu();
+
+CREATE OR REPLACE FUNCTION fc_tg_1_CONSUMOS_bd() RETURNS TRIGGER AS
+$$
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM DETALLE_ORDENES d
+                    WHERE d.servicio = OLD.servicio AND d.item = OLD.item AND d.estado = 'E') THEN
+        RAISE EXCEPTION 'Solo se pueden eliminar consumos de detalles en proceso';
+    END IF;
+
+    RETURN OLD;
+END;
+$$ LANGUAGE plpgsql;
+
+CREATE TRIGGER tg_1_CONSUMOS_bd
+    BEFORE DELETE ON CONSUMOS
+    FOR EACH ROW EXECUTE FUNCTION fc_tg_1_CONSUMOS_bd();
+
+-- GARANTIAS: se genera sola al finalizar un detalle.
+-- Empieza el dia que termina el detalle, con el kilometraje actual del vehiculo y las piezas consumidas.
+CREATE OR REPLACE FUNCTION fc_tg_1_DETALLE_ORDENES_au() RETURNS TRIGGER AS
+$$
+DECLARE
+    plantilla JSONB;
+    piezas JSONB;
+    km_vehiculo INTEGER;
+    meses INTEGER;
+BEGIN
+    SELECT cs.garantia INTO plantilla
+    FROM CATALOGO_SERVICIOS cs
+    WHERE cs.codigo = NEW.catalogo_servicio;
+
+    IF plantilla IS NULL THEN
+        RETURN NEW;
+    END IF;
+
+    SELECT v.kilometraje INTO km_vehiculo
+    FROM SERVICIOS s
+    JOIN VEHICULOS v ON v.placa = s.vehiculo
+    WHERE s.numero = NEW.servicio;
+
+    SELECT COALESCE(jsonb_agg(c.repuesto), '[]'::jsonb) INTO piezas
+    FROM CONSUMOS c
+    WHERE c.servicio = NEW.servicio AND c.item = NEW.item;
+
+    meses := (plantilla -> 'cobertura' ->> 'meses')::INTEGER;
+
+    INSERT INTO GARANTIAS (fecha_inicio, fecha_fin, condiciones, servicio, item, km_inicio)
+    VALUES (NEW.fecha_fin,
+            NEW.fecha_fin + meses * INTERVAL '1 month',
+            jsonb_set(plantilla, '{piezas}', piezas),
+            NEW.servicio, NEW.item, km_vehiculo);
+
+    RETURN NEW;
+END;
+$$ LANGUAGE plpgsql;
+
+CREATE TRIGGER tg_1_DETALLE_ORDENES_au
+    AFTER UPDATE OF estado ON DETALLE_ORDENES
+    FOR EACH ROW
+    WHEN (OLD.estado = 'E' AND NEW.estado = 'F')
+    EXECUTE FUNCTION fc_tg_1_DETALLE_ORDENES_au();
+
+-- GARANTIAS: solo cambia el estado, y solo una garantia vigente puede reclamarse o anularse.
+CREATE OR REPLACE FUNCTION fc_tg_1_GARANTIAS_bu() RETURNS TRIGGER AS
+$$
+BEGIN
+    IF NEW.numero IS DISTINCT FROM OLD.numero OR NEW.fecha_inicio IS DISTINCT FROM OLD.fecha_inicio
+        OR NEW.fecha_fin IS DISTINCT FROM OLD.fecha_fin OR NEW.condiciones IS DISTINCT FROM OLD.condiciones
+        OR NEW.servicio IS DISTINCT FROM OLD.servicio OR NEW.item IS DISTINCT FROM OLD.item
+        OR NEW.km_inicio IS DISTINCT FROM OLD.km_inicio THEN
+        RAISE EXCEPTION 'De una garantia solo se puede modificar el estado';
+    END IF;
+
+    IF NEW.estado IS DISTINCT FROM OLD.estado AND OLD.estado <> 'V' THEN
+        RAISE EXCEPTION 'Solo las garantias vigentes pueden cambiar de estado';
+    END IF;
+
+    RETURN NEW;
+END;
+$$ LANGUAGE plpgsql;
+
+CREATE TRIGGER tg_1_GARANTIAS_bu
+    BEFORE UPDATE ON GARANTIAS
+    FOR EACH ROW EXECUTE FUNCTION fc_tg_1_GARANTIAS_bu();
+
+CREATE OR REPLACE FUNCTION fc_tg_1_GARANTIAS_bd() RETURNS TRIGGER AS
+$$
+BEGIN
+    RAISE EXCEPTION 'No se permite eliminar las garantias';
+END;
+$$ LANGUAGE plpgsql;
+
+CREATE TRIGGER tg_1_GARANTIAS_bd
+    BEFORE DELETE ON GARANTIAS
+    FOR EACH ROW EXECUTE FUNCTION fc_tg_1_GARANTIAS_bd();
+
     --XDisparadores
+
+    --SERVICIOS
 -- ALTER TABLE SERVICIOS ALTER COLUMN fecha_inicio DROP DEFAULT;
 -- ALTER TABLE SERVICIOS ALTER COLUMN estado DROP DEFAULT;
 -- ALTER TABLE SERVICIOS ALTER COLUMN numero DROP DEFAULT;
@@ -984,47 +1202,81 @@ CREATE TRIGGER tg_1_COBROS_bu
 -- DROP TRIGGER IF EXISTS tg_1_SERVICIOS_bu ON SERVICIOS;
 -- DROP TRIGGER IF EXISTS tg_1_SERVICIOS_au ON SERVICIOS;
 -- DROP TRIGGER IF EXISTS tg_2_SERVICIOS_bd ON SERVICIOS;
-
 -- DROP FUNCTION IF EXISTS fc_tg_1_SERVICIOS_bi();
 -- DROP FUNCTION IF EXISTS fc_tg_1_SERVICIOS_bu();
 -- DROP FUNCTION IF EXISTS fc_tg_1_SERVICIOS_au();
 -- DROP FUNCTION IF EXISTS fc_tg_2_SERVICIOS_bd();
 
+    --DETALLE_ORDENES
+-- DROP TRIGGER IF EXISTS tg_1_DETALLE_ORDENES_au ON DETALLE_ORDENES;
 -- DROP TRIGGER IF EXISTS tg_2_DETALLE_ORDENES_bi ON DETALLE_ORDENES;
 -- DROP TRIGGER IF EXISTS tg_1_DETALLE_ORDENES_bd ON DETALLE_ORDENES;
 -- DROP TRIGGER IF EXISTS tg_1_DETALLE_ORDENES_bu ON DETALLE_ORDENES;
 -- DROP TRIGGER IF EXISTS tg_1_DETALLE_ORDENES_bi ON DETALLE_ORDENES;
+-- DROP FUNCTION IF EXISTS fc_tg_1_DETALLE_ORDENES_au();
 -- DROP FUNCTION IF EXISTS fc_tg_2_DETALLE_ORDENES_bi();
 -- DROP FUNCTION IF EXISTS fc_tg_1_DETALLE_ORDENES_bd();
 -- DROP FUNCTION IF EXISTS fc_tg_1_DETALLE_ORDENES_bu();
 -- DROP FUNCTION IF EXISTS fc_tg_1_DETALLE_ORDENES_bi();
 
--- DROP TRIGGER IF EXISTS tg_1_COBROS_bu ON COBROS;
--- DROP TRIGGER IF EXISTS tg_1_COBROS_bi ON COBROS;
--- DROP TRIGGER IF EXISTS tg_2_PAGOS_bi ON PAGOS;
--- DROP FUNCTION IF EXISTS fc_tg_1_COBROS_bu();
--- DROP FUNCTION IF EXISTS fc_tg_1_COBROS_bi();
--- DROP FUNCTION IF EXISTS fc_tg_2_PAGOS_bi();
+    --CONSUMOS
+-- ALTER TABLE CONSUMOS ALTER COLUMN fecha_uso DROP DEFAULT;
 
--- DROP TRIGGER IF EXISTS tg_1_PAGOS_bd ON PAGOS;
--- DROP TRIGGER IF EXISTS tg_1_PAGOS_bu ON PAGOS;
+-- DROP TRIGGER IF EXISTS tg_1_CONSUMOS_bd ON CONSUMOS;
+-- DROP TRIGGER IF EXISTS tg_1_CONSUMOS_bu ON CONSUMOS;
+-- DROP TRIGGER IF EXISTS tg_1_CONSUMOS_bi ON CONSUMOS;
+-- DROP FUNCTION IF EXISTS fc_tg_1_CONSUMOS_bd();
+-- DROP FUNCTION IF EXISTS fc_tg_1_CONSUMOS_bu();
+-- DROP FUNCTION IF EXISTS fc_tg_1_CONSUMOS_bi();
+
+    --GARANTIAS
+-- ALTER TABLE GARANTIAS ALTER COLUMN estado DROP DEFAULT;
+-- ALTER TABLE GARANTIAS ALTER COLUMN numero DROP DEFAULT;
+-- DROP SEQUENCE IF EXISTS SQ_GARANTIAS_numero;
+
+-- DROP TRIGGER IF EXISTS tg_1_GARANTIAS_bd ON GARANTIAS;
+-- DROP TRIGGER IF EXISTS tg_1_GARANTIAS_bu ON GARANTIAS;
+-- DROP FUNCTION IF EXISTS fc_tg_1_GARANTIAS_bd();
+-- DROP FUNCTION IF EXISTS fc_tg_1_GARANTIAS_bu();
+
+    --COMPRAS
+-- ALTER TABLE COMPRAS ALTER COLUMN fecha DROP DEFAULT;
+-- ALTER TABLE COMPRAS ALTER COLUMN numero DROP DEFAULT;
+-- DROP SEQUENCE IF EXISTS SQ_COMPRAS_numero;
+
+-- DROP TRIGGER IF EXISTS tg_1_COMPRAS_bi ON COMPRAS;
+-- DROP TRIGGER IF EXISTS tg_1_COMPRAS_bu ON COMPRAS;
+-- DROP FUNCTION IF EXISTS fc_tg_1_COMPRAS_bi();
+-- DROP FUNCTION IF EXISTS fc_tg_1_COMPRAS_bu();
+
+    --DETALLE_COMPRAS
 -- DROP TRIGGER IF EXISTS tg_2_DETALLE_COMPRAS_bi ON DETALLE_COMPRAS;
 -- DROP TRIGGER IF EXISTS tg_1_DETALLE_COMPRAS_bd ON DETALLE_COMPRAS;
 -- DROP TRIGGER IF EXISTS tg_1_DETALLE_COMPRAS_bu ON DETALLE_COMPRAS;
 -- DROP TRIGGER IF EXISTS tg_1_DETALLE_COMPRAS_bi ON DETALLE_COMPRAS;
--- DROP TRIGGER IF EXISTS tg_1_COMPRAS_bi ON COMPRAS;
--- DROP TRIGGER IF EXISTS tg_1_COMPRAS_bu ON COMPRAS;
--- DROP FUNCTION IF EXISTS fc_tg_1_PAGOS_bd();
--- DROP FUNCTION IF EXISTS fc_tg_1_PAGOS_bu();
 -- DROP FUNCTION IF EXISTS fc_tg_2_DETALLE_COMPRAS_bi();
 -- DROP FUNCTION IF EXISTS fc_tg_1_DETALLE_COMPRAS_bd();
 -- DROP FUNCTION IF EXISTS fc_tg_1_DETALLE_COMPRAS_bu();
 -- DROP FUNCTION IF EXISTS fc_tg_1_DETALLE_COMPRAS_bi();
--- DROP FUNCTION IF EXISTS fc_tg_1_COMPRAS_bi();
--- DROP FUNCTION IF EXISTS fc_tg_1_COMPRAS_bu();
--- ALTER TABLE COMPRAS ALTER COLUMN fecha DROP DEFAULT;
--- ALTER TABLE COMPRAS ALTER COLUMN numero DROP DEFAULT;
--- DROP SEQUENCE IF EXISTS SQ_COMPRAS_numero;
+
+    --PAGOS
+-- DROP TRIGGER IF EXISTS tg_2_PAGOS_bi ON PAGOS;
+-- DROP TRIGGER IF EXISTS tg_1_PAGOS_bd ON PAGOS;
+-- DROP TRIGGER IF EXISTS tg_1_PAGOS_bu ON PAGOS;
+-- DROP FUNCTION IF EXISTS fc_tg_2_PAGOS_bi();
+-- DROP FUNCTION IF EXISTS fc_tg_1_PAGOS_bd();
+-- DROP FUNCTION IF EXISTS fc_tg_1_PAGOS_bu();
+
+    --COBROS
+-- DROP TRIGGER IF EXISTS tg_1_COBROS_bu ON COBROS;
+-- DROP TRIGGER IF EXISTS tg_1_COBROS_bi ON COBROS;
+-- DROP FUNCTION IF EXISTS fc_tg_1_COBROS_bu();
+-- DROP FUNCTION IF EXISTS fc_tg_1_COBROS_bi();
+
+    --MOVIMIENTOS
+-- ALTER TABLE MOVIMIENTOS ALTER COLUMN fecha DROP DEFAULT;
+-- ALTER TABLE MOVIMIENTOS ALTER COLUMN numero DROP DEFAULT;
+-- DROP SEQUENCE IF EXISTS SQ_MOVIMIENTOS_numero;
 
 --Indices
 --CRUD de Servicios: las ordenes se buscan por sede y estado 
@@ -1153,7 +1405,36 @@ LEFT JOIN (             -- este left join trae los consumos
     GROUP BY s.sede, co.repuesto
 ) u ON u.sede = i.sede AND u.repuesto = i.repuesto;
 
+
+CREATE VIEW COBERTURA_GARANTIAS AS
+SELECT  g.numero AS garantia, s.numero AS orden, s.sede AS sede, v.placa AS placa, v.cliente AS cliente,
+        cs.nombre AS servicio_cubierto, g.condiciones->>'descripcion' AS descripcion,
+        g.fecha_inicio AS desde, g.fecha_fin AS hasta, (g.fecha_fin - CURRENT_DATE) AS dias_restantes,
+        (g.condiciones->'cobertura'->>'meses')::INTEGER AS cobertura_meses,
+        (g.condiciones->'cobertura'->>'km')::INTEGER AS cobertura_km,
+        v.kilometraje AS km_actual,
+
+        (SELECT string_agg(r.nombre, ', ' ORDER BY r.nombre)
+         FROM jsonb_array_elements_text(g.condiciones->'piezas') p(serie)
+         JOIN REPUESTOS r ON r.serie = p.serie) AS piezas_cubiertas,
+
+        (SELECT string_agg(e, ', ')
+         FROM jsonb_array_elements_text(g.condiciones->'exclusiones') e) AS exclusiones,
+
+        (CURRENT_DATE BETWEEN g.fecha_inicio AND g.fecha_fin
+         AND (g.condiciones->'cobertura'->>'km' IS NULL
+              OR v.kilometraje <= g.km_inicio + (g.condiciones->'cobertura'->>'km')::INTEGER)) AS cubre_hoy
+
+        g.km_inicio + (g.condiciones->'cobertura'->>'km')::INTEGER AS mk_maximo,
+FROM GARANTIAS g
+JOIN DETALLE_ORDENES d ON d.servicio = g.servicio AND d.item = g.item
+JOIN SERVICIOS s ON s.numero = g.servicio
+JOIN VEHICULOS v ON v.placa = s.vehiculo
+JOIN CATALOGO_SERVICIOS cs ON cs.codigo = d.catalogo_servicio
+WHERE g.estado = 'V' AND s.estado = 'F' AND d.estado = 'F';
+
     --XVistas
+-- DROP VIEW IF EXISTS COBERTURA_GARANTIAS;
 -- DROP VIEW IF EXISTS REPUESTOS_POR_AGOTARSE;
 -- DROP VIEW IF EXISTS COBROS_CLIENTES;
 -- DROP VIEW IF EXISTS VALORES_TECNICOS;
@@ -1248,6 +1529,12 @@ INSERT INTO CATALOGO_SERVICIOS (codigo, nombre, descripcion, precio_base, tiempo
     ('CS04', 'Reparacion de motor', 'Ajuste de motor y cambio de empaques', 3800000.00, 16),
     ('CS05', 'Cambio de embrague', 'Cambio del kit de embrague', 1900000.00, 6),
     ('CS06', 'Mantenimiento general', 'Revision de 40 puntos y cambio de fluidos', 750000.00, 4);
+
+UPDATE CATALOGO_SERVICIOS SET garantia = '{"descripcion": "Cubre fugas del filtro de aceite", "cobertura": {"meses": 1, "km": 1000}, "exclusiones": ["aceite distinto al recomendado"]}' WHERE codigo = 'CS01';
+UPDATE CATALOGO_SERVICIOS SET garantia = '{"descripcion": "Cubre desgaste prematuro de pastillas", "cobertura": {"meses": 6, "km": 10000}, "exclusiones": ["discos rayados", "uso en competencia"]}' WHERE codigo = 'CS02';
+UPDATE CATALOGO_SERVICIOS SET garantia = '{"descripcion": "Cubre fallas del ajuste de motor", "cobertura": {"meses": 12, "km": 20000}, "exclusiones": ["sobrecalentamiento por falta de refrigerante", "combustible adulterado"]}' WHERE codigo = 'CS04';
+UPDATE CATALOGO_SERVICIOS SET garantia = '{"descripcion": "Cubre el kit de embrague instalado", "cobertura": {"meses": 6, "km": null}, "exclusiones": ["mal uso del embrague"]}' WHERE codigo = 'CS05';
+UPDATE CATALOGO_SERVICIOS SET garantia = '{"descripcion": "Cubre los fluidos y filtros cambiados", "cobertura": {"meses": 3, "km": 5000}, "exclusiones": ["fugas por golpes"]}' WHERE codigo = 'CS06';
 
 INSERT INTO OFERTAS_SERVICIOS (habilitado, precio_local, catalogo_servicio, sede) VALUES
     (TRUE, 160000.00, 'CS01', 'S01'),
@@ -1355,6 +1642,7 @@ UPDATE SERVICIOS SET estado = 'F', fecha_fin = '2026-09-17' WHERE numero = 'OS26
 UPDATE SERVICIOS SET estado = 'F', fecha_fin = '2026-10-07' WHERE numero = 'OS26-00000020';
 UPDATE SERVICIOS SET estado = 'F', fecha_fin = '2026-10-21' WHERE numero = 'OS26-00000021';
 
+ALTER TABLE CONSUMOS DISABLE TRIGGER tg_1_CONSUMOS_bi;
 INSERT INTO CONSUMOS (cantidad, fecha_uso, precio, repuesto, servicio, item) VALUES
     (1, '2026-11-03', 25000.00, 'R001', 'OS26-00000001', 1),
     (2, '2026-09-14', 60000.00, 'R002', 'OS26-00000002', 1),
@@ -1387,16 +1675,17 @@ INSERT INTO CONSUMOS (cantidad, fecha_uso, precio, repuesto, servicio, item) VAL
     (2, '2026-10-07', 61000.00, 'R002', 'OS26-00000020', 2),
     (1, '2026-10-06', 24000.00, 'R001', 'OS26-00000020', 3),
     (1, '2026-10-20', 630000.00, 'R004', 'OS26-00000021', 1);
-
-INSERT INTO GARANTIAS (numero, fecha_inicio, fecha_fin, condiciones, estado, servicio, item) VALUES
-    ('G01', '2026-09-15', '2027-03-15', 'Cubre desgaste prematuro de pastillas durante 6 meses', 'V', 'OS26-00000002', 1),
-    ('G02', '2026-10-06', '2027-01-06', 'Cubre ruidos en el sistema de frenos durante 3 meses', 'V', 'OS26-00000003', 1),
-    ('G03', '2026-09-08', '2027-09-08', 'Cubre fallas del ajuste de motor durante 12 meses o 20000 km', 'V', 'OS26-00000005', 1),
-    ('G05', '2026-09-24', '2027-03-24', 'Cubre el kit de embrague instalado durante 6 meses', 'R', 'OS26-00000006', 1),
-    ('G06', '2026-09-12', '2027-09-12', 'Cubre fallas del ajuste de motor durante 12 meses', 'V', 'OS26-00000013', 1),
-    ('G07', '2026-09-25', '2026-10-25', 'Cubre fugas del filtro de aceite durante 1 mes', 'X', 'OS26-00000014', 2),
-    ('G08', '2026-09-17', '2027-03-17', 'Cubre el kit de embrague instalado durante 6 meses', 'A', 'OS26-00000019', 1);
-
+ALTER TABLE CONSUMOS ENABLE TRIGGER tg_1_CONSUMOS_bi;
+INSERT INTO GARANTIAS (numero, fecha_inicio, fecha_fin, condiciones, estado, servicio, item, km_inicio) VALUES
+    ('G01', '2026-09-15', '2027-03-15', '{"descripcion": "Cubre desgaste prematuro de pastillas durante 6 meses", "cobertura": {"meses": 6, "km": null}, "piezas": ["R002"], "exclusiones": ["discos rayados", "uso en competencia"]}', 'V', 'OS26-00000002', 1, 82000),
+    ('G02', '2026-10-06', '2027-01-06', '{"descripcion": "Cubre ruidos en el sistema de frenos durante 3 meses", "cobertura": {"meses": 3, "km": null}, "piezas": ["R002"], "exclusiones": ["discos rayados", "uso en competencia"]}', 'V', 'OS26-00000003', 1, 15000),
+    ('G03', '2026-09-08', '2027-09-08', '{"descripcion": "Cubre fallas del ajuste de motor durante 12 meses o 20000 km", "cobertura": {"meses": 12, "km": 20000}, "piezas": ["R003"], "exclusiones": ["sobrecalentamiento por falta de refrigerante", "combustible adulterado"]}', 'V', 'OS26-00000005', 1, 98000),
+    ('G05', '2026-09-24', '2027-03-24', '{"descripcion": "Cubre el kit de embrague instalado durante 6 meses", "cobertura": {"meses": 6, "km": null}, "piezas": ["R004"], "exclusiones": ["mal uso del embrague"]}', 'R', 'OS26-00000006', 1, 37000),
+    ('G06', '2026-09-12', '2027-09-12', '{"descripcion": "Cubre fallas del ajuste de motor durante 12 meses", "cobertura": {"meses": 12, "km": null}, "piezas": ["R003"], "exclusiones": ["sobrecalentamiento por falta de refrigerante", "combustible adulterado"]}', 'V', 'OS26-00000013', 1, 15000),
+    ('G07', '2026-09-25', '2026-10-25', '{"descripcion": "Cubre fugas del filtro de aceite durante 1 mes", "cobertura": {"meses": 1, "km": null}, "piezas": ["R001"], "exclusiones": ["aceite distinto al recomendado"]}', 'X', 'OS26-00000014', 2, 54000),
+    ('G08', '2026-09-17', '2027-03-17', '{"descripcion": "Cubre el kit de embrague instalado durante 6 meses", "cobertura": {"meses": 6, "km": null}, "piezas": ["R004"], "exclusiones": ["mal uso del embrague"]}', 'A', 'OS26-00000019', 1, 76000);
+SELECT setval('SQ_GARANTIAS_numero',
+                (SELECT COALESCE(MAX(SUBSTRING(numero FROM 2)::INTEGER), 0) + 1 FROM GARANTIAS), false);
 INSERT INTO TRASLADOS (numero, cantidad, fecha, detalle, sede_llega, sede_sale, repuesto) VALUES
     ('TR01', 5, '2026-09-03', 'Reposicion de filtros', 'S02', 'S01', 'R001'),
     ('TR02', 2, '2026-10-25', 'Pastillas para la Sede Norte', 'S01', 'S02', 'R002'),
@@ -1478,6 +1767,8 @@ INSERT INTO MOVIMIENTOS (numero, fecha, valor, descripcion, estado) VALUES
     ('M24', '2026-10-31', 4390000.00, 'Cobro orden de servicio MNO654', 'P'),
     ('M25', '2026-11-06', 1240000.00, 'Cobro orden de servicio VWX135', 'P');
 
+SELECT setval('SQ_MOVIMIENTOS_numero',
+                (SELECT COALESCE(MAX(SUBSTRING(numero FROM 2)::INTEGER), 0) + 1 FROM MOVIMIENTOS), false);
 INSERT INTO COBROS (movimiento, medio_pago, fecha_expedido, orden) VALUES
     ('M01', 'T', '2026-09-15', 'OS26-00000002'),
     ('M03', 'E', '2026-10-06', 'OS26-00000003'),
@@ -1543,9 +1834,17 @@ INSERT INTO DETALLE_ORDENES (item, valor_cobrado, estado, fecha_inicio, fecha_fi
     (2, 150000.00, 'E', '2026-11-03', NULL, 'CS01', 'OS26-00000001', '9999999999', NULL);
 
 -- Nulidad: toda garantia debe tener fecha de fin
-INSERT INTO GARANTIAS (numero, fecha_inicio, fecha_fin, condiciones, estado, servicio, item) VALUES
-    ('G04', '2026-06-01', NULL, 'Sin fecha de fin', 'V', 'OS26-00000001', 1);
+INSERT INTO GARANTIAS (numero, fecha_inicio, fecha_fin, condiciones, estado, servicio, item, km_inicio) VALUES
+    ('G04', '2026-06-01', NULL, '{"descripcion": "Sin fecha de fin", "cobertura": {"meses": 1, "km": null}, "piezas": [], "exclusiones": []}', 'V', 'OS26-00000001', 1, 0);
 
+-- Estructura JSON: las condiciones deben traer las piezas cubiertas
+INSERT INTO GARANTIAS (numero, fecha_inicio, fecha_fin, condiciones, estado, servicio, item, km_inicio) VALUES
+    ('G04', '2026-09-15', '2027-03-15', '{"descripcion": "Frenos", "cobertura": {"meses": 6, "km": 10000}, "exclusiones": []}', 'V', 'OS26-00000002', 1, 0);
+ 
+-- Estructura JSON: los meses de cobertura deben ser un numero mayor que cero
+INSERT INTO GARANTIAS (numero, fecha_inicio, fecha_fin, condiciones, estado, servicio, item, km_inicio) VALUES
+    ('G04', '2026-09-15', '2027-03-15', '{"descripcion": "Frenos", "cobertura": {"meses": "seis", "km": 10000}, "piezas": ["R002"], "exclusiones": []}', 'V', 'OS26-00000002', 1, 0);
+ 
 -- Estructura JSON: el diagnostico debe traer los sintomas
 INSERT INTO DETALLE_ORDENES (item, valor_cobrado, estado, fecha_inicio, fecha_fin, catalogo_servicio, servicio, tecnico, horas_trabajadas, diagnostico) VALUES
     (2, 150000.00, 'E', '2026-11-03', NULL, 'CS01', 'OS26-00000001', NULL, NULL, '{"hallazgos": "Fuga en el carter"}');
@@ -2191,6 +2490,164 @@ END;
 $$ LANGUAGE plpgsql;
 
 
+CREATE SCHEMA SV_ORDENES_SERVICIOS;
+CREATE OR REPLACE FUNCTION SV_ORDENES_SERVICIOS.ad_consumo(tecnico VARCHAR, servicio VARCHAR, item INTEGER, repuesto VARCHAR, cantidad INTEGER, precio NUMERIC)
+RETURNS VOID AS $$
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM DETALLE_ORDENES d
+                    WHERE d.servicio = ad_consumo.servicio AND d.item = ad_consumo.item
+                        AND d.tecnico = ad_consumo.tecnico) THEN
+        RAISE EXCEPTION 'El detalle no existe o no esta asignado al tecnico';
+    END IF;
+
+    INSERT INTO CONSUMOS (cantidad, precio, repuesto, servicio, item)
+    VALUES (ad_consumo.cantidad, ad_consumo.precio, ad_consumo.repuesto, ad_consumo.servicio, ad_consumo.item);
+END;
+$$ LANGUAGE plpgsql;
+
+CREATE OR REPLACE FUNCTION SV_ORDENES_SERVICIOS.de_consumo(tecnico VARCHAR, servicio VARCHAR, item INTEGER, repuesto VARCHAR)
+RETURNS VOID AS $$
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM DETALLE_ORDENES d
+                    WHERE d.servicio = de_consumo.servicio AND d.item = de_consumo.item
+                        AND d.tecnico = de_consumo.tecnico) THEN
+        RAISE EXCEPTION 'El detalle no existe o no esta asignado al tecnico';
+    END IF;
+
+    DELETE FROM CONSUMOS c
+    WHERE c.servicio = de_consumo.servicio AND c.item = de_consumo.item AND c.repuesto = de_consumo.repuesto;
+
+    IF NOT FOUND THEN
+        RAISE EXCEPTION 'El detalle no tiene ese consumo';
+    END IF;
+END;
+$$ LANGUAGE plpgsql;
+
+/* 
+Cierra la orden completa 
+Todos sus detalles deben estar finalizados o cancelados
+registra el cobro pendiente por el valor total y finaliza la orden.
+Devuelve el numero del movimiento de caja. 
+*/
+CREATE OR REPLACE FUNCTION SV_ORDENES_SERVICIOS.up_cierre(empleado VARCHAR, numero VARCHAR, medio_pago VARCHAR)
+RETURNS VARCHAR AS $$
+DECLARE
+    placa VARCHAR;
+    total NUMERIC;
+    nuevo_movimiento VARCHAR;
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM SERVICIOS s
+                    JOIN EMPLEADOS e ON e.sede = s.sede
+                    WHERE s.numero = up_cierre.numero AND e.persona = up_cierre.empleado) THEN
+        RAISE EXCEPTION 'El servicio no existe o no pertenece a la sede del empleado';
+    END IF;
+
+    IF (SELECT s.estado FROM SERVICIOS s WHERE s.numero = up_cierre.numero) <> 'E' THEN
+        RAISE EXCEPTION 'Solo se pueden cerrar las ordenes en proceso';
+    END IF;
+
+    IF EXISTS (SELECT 1 FROM DETALLE_ORDENES d WHERE d.servicio = up_cierre.numero AND d.estado = 'E') THEN
+        RAISE EXCEPTION 'No se puede cerrar la orden: tiene detalles en proceso (items: %)',
+            (SELECT string_agg(d.item::TEXT, ', ' ORDER BY d.item)
+             FROM DETALLE_ORDENES d WHERE d.servicio = up_cierre.numero AND d.estado = 'E');
+    END IF;
+
+    IF NOT EXISTS (SELECT 1 FROM DETALLE_ORDENES d WHERE d.servicio = up_cierre.numero AND d.estado = 'F') THEN
+        RAISE EXCEPTION 'No se puede cerrar una orden con detalles que no estan finalizados';
+    END IF;
+
+    total := SV_SERVICIOS.co_valorTotal(up_cierre.empleado, up_cierre.numero);
+    SELECT s.vehiculo INTO placa FROM SERVICIOS s WHERE s.numero = up_cierre.numero;
+
+    INSERT INTO MOVIMIENTOS (valor, descripcion, estado)
+    VALUES (total, 'Cobro orden de servicio ' || placa, 'X')
+    RETURNING MOVIMIENTOS.numero INTO nuevo_movimiento;
+
+    INSERT INTO COBROS (movimiento, medio_pago, fecha_expedido, orden)
+    VALUES (nuevo_movimiento, up_cierre.medio_pago, CURRENT_DATE, up_cierre.numero);
+
+    UPDATE SERVICIOS s SET estado = 'F' WHERE s.numero = up_cierre.numero;
+
+    RETURN nuevo_movimiento;
+END;
+$$ LANGUAGE plpgsql;
+
+-- Registra el pago del cobro de una orden.
+CREATE OR REPLACE FUNCTION SV_ORDENES_SERVICIOS.up_cobro(empleado VARCHAR, numero VARCHAR)
+RETURNS VOID AS $$
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM SERVICIOS s
+                    JOIN EMPLEADOS e ON e.sede = s.sede
+                    WHERE s.numero = up_cobro.numero AND e.persona = up_cobro.empleado) THEN
+        RAISE EXCEPTION 'El servicio no existe o no pertenece a la sede del empleado';
+    END IF;
+
+    UPDATE MOVIMIENTOS m
+    SET estado = 'P', fecha = CURRENT_DATE
+    FROM COBROS c
+    WHERE c.movimiento = m.numero AND c.orden = up_cobro.numero AND m.estado = 'X';
+
+    IF NOT FOUND THEN
+        RAISE EXCEPTION 'La orden no tiene un cobro pendiente';
+    END IF;
+END;
+$$ LANGUAGE plpgsql;
+
+-- Garantias vigentes de un vehiculo.
+CREATE OR REPLACE FUNCTION SV_ORDENES_SERVICIOS.co_garantias(placa VARCHAR)
+RETURNS REFCURSOR AS $$
+DECLARE
+    cur REFCURSOR := 'co_garantias';
+BEGIN
+    OPEN cur FOR
+        SELECT  cg.garantia, cg.orden, cg.servicio_cubierto, cg.descripcion, cg.hasta,
+                cg.cobertura_km, cg.mk_maximo, cg.km_actual, cg.piezas_cubiertas, cg.exclusiones, cg.cubre_hoy
+        FROM COBERTURA_GARANTIAS cg
+        WHERE cg.placa = co_garantias.placa
+        ORDER BY cg.hasta ASC;
+    RETURN cur;
+END;
+$$ LANGUAGE plpgsql;
+
+-- Reclamo o anulacion 
+CREATE OR REPLACE FUNCTION SV_ORDENES_SERVICIOS.up_garantia(empleado VARCHAR, garantia VARCHAR, estado VARCHAR)
+RETURNS VOID AS $$
+BEGIN
+    IF up_garantia.estado NOT IN ('R', 'A') THEN
+        RAISE EXCEPTION 'Una garantia solo se puede reclamar (R) o anular (A)';
+    END IF;
+
+    IF NOT EXISTS (SELECT 1 FROM GARANTIAS g
+                    JOIN SERVICIOS s ON s.numero = g.servicio
+                    JOIN EMPLEADOS e ON e.sede = s.sede
+                    WHERE g.numero = up_garantia.garantia AND e.persona = up_garantia.empleado) THEN
+        RAISE EXCEPTION 'La garantia no existe o no pertenece a la sede del empleado';
+    END IF;
+
+    IF up_garantia.estado = 'R' AND NOT EXISTS (SELECT 1 FROM COBERTURA_GARANTIAS cg
+                                                WHERE cg.garantia = up_garantia.garantia AND cg.cubre_hoy) THEN
+        RAISE EXCEPTION 'La garantia no cubre hoy (vencida por tiempo o por kilometraje)';
+    END IF;
+
+    UPDATE GARANTIAS g SET estado = up_garantia.estado WHERE g.numero = up_garantia.garantia;
+END;
+$$ LANGUAGE plpgsql;
+
+-- Marca como vencidas las garantias cuya fecha fin ya paso.
+--Retorna la cantidad que se anulo
+CREATE OR REPLACE FUNCTION SV_ORDENES_SERVICIOS.up_vencidas()
+RETURNS INTEGER AS $$
+DECLARE
+    garantias_anuladas INTEGER;
+BEGIN
+    UPDATE GARANTIAS g SET estado = 'X' WHERE g.estado = 'V' AND g.fecha_fin < CURRENT_DATE;
+    GET DIAGNOSTICS garantias_anuladas = ROW_COUNT;
+    RETURN garantias_anuladas;
+END;
+$$ LANGUAGE plpgsql;
+
+
+
 --XComponentes
 /*
 DROP FUNCTION IF EXISTS SV_SERVICIOS.ad(VARCHAR, VARCHAR);
@@ -2439,6 +2896,17 @@ co_valorTotalCompra(gerente VARCHAR, numero VARCHAR) : NUMERIC
     Valor total de una compra de su sede
 co_repuestosPorAgotarseSede(gerente VARCHAR) : REFCURSOR
     Repuestos por agotarse en su sede
+-- Ordenes
+up_cierre_servicio(gerente VARCHAR, numero VARCHAR, medio_pago VARCHAR) : VARCHAR
+    Cierra una orden en proceso de su sede, genera el cobro pendiente y devuelve el numero del movimiento
+up_cobro_servicio(gerente VARCHAR, numero VARCHAR) : VOID
+    Registra el pago del cobro pendiente de una orden de su sede
+co_garantiasVehiculo(placa VARCHAR) : REFCURSOR
+    Garantias vigentes de un vehiculo con lo que cubre cada una
+up_garantia_servicio(gerente VARCHAR, garantia VARCHAR, estado VARCHAR) : VOID
+    Reclama o anula una garantia vigente de su sede
+up_garantiasVencidas() : INTEGER
+    Marca como vencidas las garantias vigentes cuya fecha de fin ya paso y devuelve cuantas
 
 SV_TECNICO
 -- Servicios
@@ -2467,6 +2935,13 @@ co_valorTotalCompra(tecnico VARCHAR, numero VARCHAR) : NUMERIC
     Valor total de una compra de su sede
 co_repuestosPorAgotarseSede(tecnico VARCHAR) : REFCURSOR
     Repuestos por agotarse en su sede
+-- Ordenes
+ad_consumo_servicio(tecnico VARCHAR, servicio VARCHAR, item INTEGER, repuesto VARCHAR, cantidad INTEGER, precio NUMERIC) : VOID
+    Registra un repuesto consumido en un trabajo asignado a el que sigue en proceso
+de_consumo_servicio(tecnico VARCHAR, servicio VARCHAR, item INTEGER, repuesto VARCHAR) : VOID
+    Quita un consumo de un trabajo asignado a el que sigue en proceso
+co_garantiasVehiculo(placa VARCHAR) : REFCURSOR
+    Garantias vigentes de un vehiculo con lo que cubre cada una
 */
 
 
@@ -2698,6 +3173,65 @@ $$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public;
 
 
 
+CREATE OR REPLACE FUNCTION SV_TECNICO.ad_consumo_servicio(tecnico VARCHAR, servicio VARCHAR, item INTEGER, repuesto VARCHAR, cantidad INTEGER, precio NUMERIC)
+RETURNS VOID AS $$
+BEGIN
+    PERFORM SV_ORDENES_SERVICIOS.ad_consumo(ad_consumo_servicio.tecnico, ad_consumo_servicio.servicio, ad_consumo_servicio.item,
+                                    ad_consumo_servicio.repuesto, ad_consumo_servicio.cantidad, ad_consumo_servicio.precio);
+END;
+$$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public;
+
+CREATE OR REPLACE FUNCTION SV_TECNICO.de_consumo_servicio(tecnico VARCHAR, servicio VARCHAR, item INTEGER, repuesto VARCHAR)
+RETURNS VOID AS $$
+BEGIN
+    PERFORM SV_ORDENES_SERVICIOS.de_consumo(de_consumo_servicio.tecnico, de_consumo_servicio.servicio, de_consumo_servicio.item, de_consumo_servicio.repuesto);
+END;
+$$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public;
+
+CREATE OR REPLACE FUNCTION SV_TECNICO.co_garantiasVehiculo(placa VARCHAR)
+RETURNS REFCURSOR AS $$
+BEGIN
+    RETURN SV_ORDENES_SERVICIOS.co_garantias(co_garantiasVehiculo.placa);
+END;
+$$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public;
+
+CREATE OR REPLACE FUNCTION SV_GERENTE.up_cierre_servicio(gerente VARCHAR, numero VARCHAR, medio_pago VARCHAR)
+RETURNS VARCHAR AS $$
+BEGIN
+    RETURN SV_ORDENES_SERVICIOS.up_cierre(up_cierre_servicio.gerente, up_cierre_servicio.numero, up_cierre_servicio.medio_pago);
+END;
+$$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public;
+
+CREATE OR REPLACE FUNCTION SV_GERENTE.up_cobro_servicio(gerente VARCHAR, numero VARCHAR)
+RETURNS VOID AS $$
+BEGIN
+    PERFORM SV_ORDENES_SERVICIOS.up_cobro(up_cobro_servicio.gerente, up_cobro_servicio.numero);
+END;
+$$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public;
+
+CREATE OR REPLACE FUNCTION SV_GERENTE.co_garantiasVehiculo(placa VARCHAR)
+RETURNS REFCURSOR AS $$
+BEGIN
+    RETURN SV_ORDENES_SERVICIOS.co_garantias(co_garantiasVehiculo.placa);
+END;
+$$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public;
+
+CREATE OR REPLACE FUNCTION SV_GERENTE.up_garantia_servicio(gerente VARCHAR, garantia VARCHAR, estado VARCHAR)
+RETURNS VOID AS $$
+BEGIN
+    PERFORM SV_ORDENES_SERVICIOS.up_garantia(up_garantia_servicio.gerente, up_garantia_servicio.garantia, up_garantia_servicio.estado);
+END;
+$$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public;
+
+CREATE OR REPLACE FUNCTION SV_GERENTE.up_garantiasVencidas()
+RETURNS INTEGER AS $$
+BEGIN
+    RETURN SV_ORDENES_SERVICIOS.up_vencidas();
+END;
+$$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public;
+
+
+
 --Seguridad
 -- Las funciones de rol no funcionan el la DB de la Universidad
 /* CREATE ROLE mecadata_gerente;
@@ -2709,6 +3243,14 @@ GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA SV_GERENTE TO mecadata_gerente;
 GRANT USAGE ON SCHEMA SV_TECNICO TO mecadata_tecnico;
 GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA SV_TECNICO TO mecadata_tecnico; */
 
+--REVOKE ALL ON ALL TABLES IN SCHEMA public FROM PUBLIC;
+--REVOKE EXECUTE ON ALL FUNCTIONS IN SCHEMA public FROM PUBLIC;
+--REVOKE EXECUTE ON ALL FUNCTIONS IN SCHEMA SV_SERVICIOS FROM PUBLIC;
+--REVOKE EXECUTE ON ALL FUNCTIONS IN SCHEMA SV_COMPRAS FROM PUBLIC;
+--REVOKE EXECUTE ON ALL FUNCTIONS IN SCHEMA SV_ORDENES_SERVICIOS FROM PUBLIC;
+--REVOKE EXECUTE ON ALL FUNCTIONS IN SCHEMA SV_GERENTE FROM PUBLIC;
+--REVOKE EXECUTE ON ALL FUNCTIONS IN SCHEMA SV_TECNICO FROM PUBLIC;
+--REVOKE EXECUTE ON ALL FUNCTIONS IN SCHEMA SV_DUENO FROM PUBLIC;
 
 -- Alternativa
 /* GRANT USAGE ON SCHEMA SV_TECNICO TO db1000107428;
@@ -3065,5 +3607,203 @@ SELECT  s.numero, s.estado AS estadoOrden, s.fecha_fin AS finOrden,
 FROM SERVICIOS s
 JOIN DETALLE_ORDENES d ON d.servicio = s.numero
 WHERE s.numero = 'OS26-00000024';
+
+ROLLBACK;
+
+/* CRUD de ORDENES
+
+COMO gerente
+QUIERO cerrar una orden de servicio de mi sede, cobrarla y dejar sus garantias
+PARA PODER entregar el vehiculo y atender despues cualquier reclamo
+-
+Adicion
+------------
+Se debe asignar automaticamente la fecha del consumo (hoy), el numero (G##) y el estado (vigente) de la garantia,
+y el numero (M##) y la fecha (hoy) del movimiento del cobro.
+SQ_GARANTIAS_numero, SQ_MOVIMIENTOS_numero y valores por omision de fecha_uso, estado y numero de garantias,
+y de numero y fecha de movimientos
+El tecnico asignado registra los consumos de repuestos de su trabajo; un repuesto aparece una sola vez por detalle
+y la cantidad debe ser mayor a cero.
+SV_ORDENES_SERVICIOS.ad_consumo (componente), PK_CONSUMOS, FK_CONSUMOS_REPUESTO, FK_CONSUMOS_DETALLE_ORDEN, CK_CONSUMOS_CANTIDAD
+Los consumos solo se registran en detalles en proceso y si la sede tiene existencias.
+tg_1_CONSUMOS_bi (tg.restringe)
+Al finalizar un detalle se genera sola su garantia (si el servicio del catalogo tiene plantilla):
+empieza el dia que termina el detalle, dura los meses de la plantilla, guarda el kilometraje
+del vehiculo y las piezas consumidas en el detalle. Cada detalle tiene a lo sumo una garantia.
+tg_1_DETALLE_ORDENES_au (tg.automatiza), CK_CATALOGO_SERVICIOS_GARANTIA, CK_GARANTIAS_CONDICIONES,
+CK_GARANTIAS_KM_INICIO, UK_GARANTIAS_DETALLE_ORDEN, FK_GARANTIAS_DETALLE_ORDEN
+Al cerrar la orden se genera un cobro pendiente por el valor total (detalles no cancelados y repuestos consumidos).
+SV_ORDENES_SERVICIOS.up_cierre (componente), UK_COBROS_ORDEN, FK_COBROS_MOVIMIENTO, FK_COBROS_ORDEN
+-
+Modificacion
+---------------------
+Solo se cierran las ordenes en proceso de la sede del empleado, con todos sus detalles finalizados o cancelados
+y al menos uno finalizado.
+SV_ORDENES_SERVICIOS.up_cierre (componente), tg_1_SERVICIOS_bu (tg.restringe)
+Los consumos no se modifican.
+tg_1_CONSUMOS_bu (tg.restringe)
+El cobro pendiente se paga una sola vez.
+SV_ORDENES_SERVICIOS.up_cobro (componente)
+De una garantia solo cambia el estado y solo si esta vigente: se reclama si cubre hoy, se anula o se vence.
+tg_1_GARANTIAS_bu (tg.restringe), SV_ORDENES_SERVICIOS.up_garantia, SV_ORDENES_SERVICIOS.up_vencidas (componente)
+-
+Eliminacion
+-------------------
+Los consumos los quita el tecnico asignado y solo de detalles en proceso.
+SV_ORDENES_SERVICIOS.de_consumo (componente), tg_1_CONSUMOS_bd (tg.restringe)
+Las garantias no se eliminan.
+tg_1_GARANTIAS_bd (tg.restringe)
+-
+Consulta
+-------------------
+Que cubre cada garantia vigente de una orden cerrada y si cubre hoy (fecha y kilometraje).
+COBERTURA_GARANTIAS (vista), SV_ORDENES_SERVICIOS.co_garantias (componente) */
+
+--Pruebas
+/*
+Ana Gomez lleva su Chevrolet DEF456 a la Sede Norte porque los frenos le hacen ruido.
+Sofia Martinez, la gerente de la sede, abre la orden y le asigna la revision de frenos a Luis Perez.
+Luis intenta cargar 999 pastillas de freno y la sede no las tiene; carga un filtro de aceite por
+error y lo quita; luego carga las 2 pastillas que usa de verdad. Camila, la otra tecnica, intenta
+cargar un consumo en el trabajo de Luis y el sistema no la deja. Sofia intenta cerrar la orden con
+el trabajo aun en proceso y tampoco puede. Luis finaliza su trabajo y se genera sola la garantia.
+Laura Moreno, gerente de la Sede Sur, intenta cerrar la orden de Ana y el sistema no la deja.
+Sofia cierra la orden, que queda con un cobro pendiente, y despues registra el pago. Tiempo despues,
+Ana vuelve porque los frenos siguen sonando: Sofia consulta las garantias del vehiculo,
+ve que la de la revision cubre y la reclama.
+*/
+BEGIN;
+
+-- Paso 1 : Sofia abre la orden para DEF456 y le agrega la revision de frenos (CS02) asignada a Luis.
+--      Queda en estado E, en la sede de Sofia (S01), con el precio base del catalogo (220000)
+--      porque S01 no tiene precio local para ese servicio.
+SELECT SV_GERENTE.ad_servicio('3030303030', 'DEF456');
+SELECT SV_GERENTE.ad_detalle_servicio('3030303030', (SELECT MAX(numero) FROM SERVICIOS), 'CS02', '2020202020');
+SELECT * FROM SERVICIOS WHERE numero = (SELECT MAX(numero) FROM SERVICIOS);
+
+-- Paso 2 : Luis intenta cargar 999 pastillas (R002) y el sistema lo rechaza: la sede no tiene tantas.
+--      Luego carga por error 1 filtro de aceite (R001), lo quita, y carga las 2 pastillas a 62000 cada una.
+--      Al final el detalle solo tiene el consumo de las pastillas.
+DO $$
+BEGIN
+    PERFORM SV_TECNICO.ad_consumo_servicio('2020202020', (SELECT MAX(numero) FROM SERVICIOS), 1, 'R002', 999, 62000);
+    RAISE NOTICE 'FALLA LA PRUEBA: se consumieron mas repuestos de los que tiene la sede';
+EXCEPTION WHEN OTHERS THEN
+    RAISE NOTICE 'Rechazado como se esperaba: %', SQLERRM;
+END;
+$$;
+SELECT SV_TECNICO.ad_consumo_servicio('2020202020', (SELECT MAX(numero) FROM SERVICIOS), 1, 'R001', 1, 25000);
+SELECT SV_TECNICO.de_consumo_servicio('2020202020', (SELECT MAX(numero) FROM SERVICIOS), 1, 'R001');
+SELECT SV_TECNICO.ad_consumo_servicio('2020202020', (SELECT MAX(numero) FROM SERVICIOS), 1, 'R002', 2, 62000);
+SELECT servicio, item, repuesto, cantidad, precio, fecha_uso
+FROM CONSUMOS WHERE servicio = (SELECT MAX(numero) FROM SERVICIOS);
+
+-- Paso 3 : Camila intenta cargar un consumo en el trabajo de Luis y el sistema lo rechaza.
+--      Sofia intenta cerrar la orden con el trabajo aun en proceso y el sistema lo rechaza.
+DO $$
+BEGIN
+    PERFORM SV_TECNICO.ad_consumo_servicio('5050505050', (SELECT MAX(numero) FROM SERVICIOS), 1, 'R001', 1, 25000);
+    RAISE NOTICE 'FALLA LA PRUEBA: una tecnica registro un consumo en un detalle que no es suyo';
+EXCEPTION WHEN OTHERS THEN
+    RAISE NOTICE 'Rechazado como se esperaba: %', SQLERRM;
+END;
+$$;
+DO $$
+BEGIN
+    PERFORM SV_GERENTE.up_cierre_servicio('3030303030', (SELECT MAX(numero) FROM SERVICIOS), 'E');
+    RAISE NOTICE 'FALLA LA PRUEBA: se cerro una orden con detalles en proceso';
+EXCEPTION WHEN OTHERS THEN
+    RAISE NOTICE 'Rechazado como se esperaba: %', SQLERRM;
+END;
+$$;
+
+-- Paso 4 : Luis registra 1.5 horas y finaliza su trabajo. Al finalizarlo se genera sola la garantia:
+--      vigente, desde hoy, por los 6 meses de la plantilla de CS02, con el kilometraje actual del
+--      vehiculo y la pieza consumida (R002).
+--      Luego intenta cargar otro consumo en el trabajo ya finalizado y el sistema lo rechaza.
+SELECT SV_TECNICO.up_detalle_servicio('2020202020', (SELECT MAX(numero) FROM SERVICIOS), 1, 'F', 1.5);
+SELECT g.numero, g.estado, g.fecha_inicio, g.fecha_fin, g.km_inicio, g.condiciones -> 'piezas' AS piezas
+FROM GARANTIAS g WHERE g.servicio = (SELECT MAX(numero) FROM SERVICIOS);
+DO $$
+BEGIN
+    PERFORM SV_TECNICO.ad_consumo_servicio('2020202020', (SELECT MAX(numero) FROM SERVICIOS), 1, 'R001', 1, 25000);
+    RAISE NOTICE 'FALLA LA PRUEBA: se registro un consumo en un detalle finalizado';
+EXCEPTION WHEN OTHERS THEN
+    RAISE NOTICE 'Rechazado como se esperaba: %', SQLERRM;
+END;
+$$;
+
+-- Paso 5 : Laura, gerente de la Sede Sur, intenta cerrar la orden de la Sede Norte y el sistema lo rechaza.
+--      Sofia la cierra con pago en efectivo: la orden queda en F y se genera un cobro pendiente por
+--      el valor total (220000 + 2 x 62000 = 344000). Sofia intenta cerrarla otra vez y el sistema lo rechaza.
+DO $$
+BEGIN
+    PERFORM SV_GERENTE.up_cierre_servicio('8080808080', (SELECT MAX(numero) FROM SERVICIOS), 'E');
+    RAISE NOTICE 'FALLA LA PRUEBA: una gerente cerro una orden de otra sede';
+EXCEPTION WHEN OTHERS THEN
+    RAISE NOTICE 'Rechazado como se esperaba: %', SQLERRM;
+END;
+$$;
+SELECT SV_GERENTE.up_cierre_servicio('3030303030', (SELECT MAX(numero) FROM SERVICIOS), 'E');
+DO $$
+BEGIN
+    PERFORM SV_GERENTE.up_cierre_servicio('3030303030', (SELECT MAX(numero) FROM SERVICIOS), 'E');
+    RAISE NOTICE 'FALLA LA PRUEBA: se cerro dos veces la misma orden';
+EXCEPTION WHEN OTHERS THEN
+    RAISE NOTICE 'Rechazado como se esperaba: %', SQLERRM;
+END;
+$$;
+SELECT s.numero, s.estado AS estadoOrden, c.medio_pago, m.valor, m.estado AS estadoCobro
+FROM SERVICIOS s
+JOIN COBROS c ON c.orden = s.numero
+JOIN MOVIMIENTOS m ON m.numero = c.movimiento
+WHERE s.numero = (SELECT MAX(numero) FROM SERVICIOS);
+
+-- Paso 6 : Sofia registra el pago: el cobro pasa a P. Si intenta registrarlo otra vez, el sistema lo rechaza
+--      porque ya no hay un cobro pendiente.
+SELECT SV_GERENTE.up_cobro_servicio('3030303030', (SELECT MAX(numero) FROM SERVICIOS));
+DO $$
+BEGIN
+    PERFORM SV_GERENTE.up_cobro_servicio('3030303030', (SELECT MAX(numero) FROM SERVICIOS));
+    RAISE NOTICE 'FALLA LA PRUEBA: se pago dos veces el mismo cobro';
+EXCEPTION WHEN OTHERS THEN
+    RAISE NOTICE 'Rechazado como se esperaba: %', SQLERRM;
+END;
+$$;
+SELECT m.numero, m.valor, m.estado, m.fecha
+FROM COBROS c JOIN MOVIMIENTOS m ON m.numero = c.movimiento
+WHERE c.orden = (SELECT MAX(numero) FROM SERVICIOS);
+
+-- Paso 7 : Ana vuelve porque los frenos siguen sonando. Sofia actualiza las garantias vencidas
+--      (la de esta orden sigue vigente) y consulta las garantias de DEF456: la de la revision de frenos
+--      aparece cubriendo hoy, con la pieza R002 y su tope de tiempo. Sofia reclama la garantia.
+--      Si intenta reclamarla de nuevo, el sistema lo rechaza: ya no esta vigente.
+SELECT SV_GERENTE.up_garantiasVencidas();
+SELECT SV_GERENTE.co_garantiasVehiculo('DEF456');
+FETCH ALL IN "co_garantias";
+CLOSE "co_garantias";
+SELECT SV_GERENTE.up_garantia_servicio('3030303030',
+    (SELECT g.numero FROM GARANTIAS g WHERE g.servicio = (SELECT MAX(numero) FROM SERVICIOS)), 'R');
+DO $$
+BEGIN
+    PERFORM SV_GERENTE.up_garantia_servicio('3030303030',
+        (SELECT g.numero FROM GARANTIAS g WHERE g.servicio = (SELECT MAX(numero) FROM SERVICIOS)), 'R');
+    RAISE NOTICE 'FALLA LA PRUEBA: se reclamo dos veces la misma garantia';
+EXCEPTION WHEN OTHERS THEN
+    RAISE NOTICE 'Rechazado como se esperaba: %', SQLERRM;
+END;
+$$;
+
+-- Paso 8 : Se verifica el resultado final: orden F, un solo detalle F con su tecnico, horas y valor,
+--      el cobro pagado por 344000 y la garantia reclamada con la pieza consumida.
+SELECT  s.numero, s.estado AS estadoOrden, d.item, d.estado AS estadoDetalle, d.tecnico, d.horas_trabajadas,
+        d.valor_cobrado, m.valor AS valorCobrado, m.estado AS estadoCobro,
+        g.numero AS garantia, g.estado AS estadoGarantia, g.condiciones -> 'piezas' AS piezas
+FROM SERVICIOS s
+JOIN DETALLE_ORDENES d ON d.servicio = s.numero
+JOIN COBROS c ON c.orden = s.numero
+JOIN MOVIMIENTOS m ON m.numero = c.movimiento
+JOIN GARANTIAS g ON g.servicio = d.servicio AND g.item = d.item
+WHERE s.numero = (SELECT MAX(numero) FROM SERVICIOS);
 
 ROLLBACK;
