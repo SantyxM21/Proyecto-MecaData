@@ -3567,96 +3567,96 @@ SELECT SV_TRASLADOS.ad('8080808080', 'R005', 3, 'S03', NULL);
 /*
 SV_GERENTE
 -- Servicios
-ad_servicio(gerente VARCHAR, vehiculo VARCHAR) : VARCHAR
+ad_servicio(vehiculo VARCHAR) : VARCHAR
     Abre una orden de servicio en su sede y devuelve su numero
-up_servicio(gerente VARCHAR, numero VARCHAR, estado VARCHAR) : VOID
+up_servicio(numero VARCHAR, estado VARCHAR) : VOID
     Finaliza o cancela una orden en proceso de su sede
-de_servicio(gerente VARCHAR, numero VARCHAR) : VOID
+de_servicio(numero VARCHAR) : VOID
     Las ordenes no se eliminan: siempre se rechaza
-ad_detalle_servicio(gerente VARCHAR, servicio VARCHAR, catalogo_servicio VARCHAR, tecnico VARCHAR) : INTEGER
+ad_detalle_servicio(servicio VARCHAR, catalogo_servicio VARCHAR, tecnico VARCHAR) : INTEGER
     Agrega un trabajo a una orden en proceso de su sede y devuelve su item
-co_valorTotalServicio(gerente VARCHAR, numero VARCHAR) : NUMERIC
+co_valorTotalServicio(numero VARCHAR) : NUMERIC
     Valor total de una orden de su sede
-co_serviciosEnProcesoSede(gerente VARCHAR) : REFCURSOR
+co_serviciosEnProcesoSede() : REFCURSOR
     Ordenes en proceso de su sede
 co_estadoServicioVehiculo(placa VARCHAR) : REFCURSOR
     Avance del servicio en proceso de un vehiculo
-ad_consumo_servicio(gerente VARCHAR, servicio VARCHAR, item INTEGER, repuesto VARCHAR, cantidad INTEGER, precio_unidad NUMERIC) : VOID
+ad_consumo_servicio(servicio VARCHAR, item INTEGER, repuesto VARCHAR, cantidad INTEGER, precio_unidad NUMERIC) : VOID
     Registra un repuesto usado en un trabajo en proceso de su sede; puede indicar el precio o NULL (precio de venta)
-up_consumo_servicio(gerente VARCHAR, servicio VARCHAR, item INTEGER, repuesto VARCHAR, cantidad INTEGER) : VOID
+up_consumo_servicio(servicio VARCHAR, item INTEGER, repuesto VARCHAR, cantidad INTEGER) : VOID
     Corrige la cantidad de un repuesto usado en un trabajo en proceso de su sede
-de_consumo_servicio(gerente VARCHAR, servicio VARCHAR, item INTEGER, repuesto VARCHAR) : VOID
+de_consumo_servicio(servicio VARCHAR, item INTEGER, repuesto VARCHAR) : VOID
     Quita un repuesto que no se uso en un trabajo en proceso de su sede
 -- Compras
-ad_compra(gerente VARCHAR, proveedor VARCHAR) : VARCHAR
+ad_compra(proveedor VARCHAR) : VARCHAR
     Registra una compra de su sede y devuelve su numero
-up_compra(gerente VARCHAR, numero VARCHAR, proveedor VARCHAR) : VOID
+up_compra(numero VARCHAR, proveedor VARCHAR) : VOID
     Cambia el proveedor de una compra de su sede sin detalles ni pago
-de_compra(gerente VARCHAR, numero VARCHAR) : VOID
+de_compra(numero VARCHAR) : VOID
     Elimina una compra de su sede que no tiene pago
-ad_detalle_compra(gerente VARCHAR, compra VARCHAR, repuesto VARCHAR, cantidad INTEGER, precio_unidad NUMERIC, justificacion VARCHAR) : VOID
+ad_detalle_compra(compra VARCHAR, repuesto VARCHAR, cantidad INTEGER, precio_unidad NUMERIC, justificacion VARCHAR) : VOID
     Agrega un repuesto a una compra de su sede sin pago con justificacion la fuerza aunque otra sede lo tenga libre
-up_detalle_compra(gerente VARCHAR, compra VARCHAR, repuesto VARCHAR, cantidad INTEGER, precio_unidad NUMERIC) : VOID
+up_detalle_compra(compra VARCHAR, repuesto VARCHAR, cantidad INTEGER, precio_unidad NUMERIC) : VOID
     Cambia la cantidad o el precio de un repuesto de una compra sin pago
-de_detalle_compra(gerente VARCHAR, compra VARCHAR, repuesto VARCHAR) : VOID
+de_detalle_compra(compra VARCHAR, repuesto VARCHAR) : VOID
     Quita un repuesto de una compra de su sede sin pago
-co_valorTotalCompra(gerente VARCHAR, numero VARCHAR) : NUMERIC
+co_valorTotalCompra(numero VARCHAR) : NUMERIC
     Valor total de una compra de su sede
-co_repuestosPorAgotarseSede(gerente VARCHAR) : REFCURSOR
+co_repuestosPorAgotarseSede() : REFCURSOR
     Repuestos por agotarse en su sede
 -- Traslados
-ad_traslado(gerente VARCHAR, repuesto VARCHAR, cantidad INTEGER, sede_sale VARCHAR, detalle VARCHAR) : VARCHAR
+ad_traslado(repuesto VARCHAR, cantidad INTEGER, sede_sale VARCHAR, detalle VARCHAR) : VARCHAR
     Solicita a otra sede un repuesto para su sede y devuelve el numero del traslado
-up_traslado(gerente VARCHAR, numero VARCHAR, estado VARCHAR) : VOID
+up_traslado(numero VARCHAR, estado VARCHAR) : VOID
     Recibe un traslado pendiente que llega a su sede o cancela uno pendiente de su sede
-de_traslado(gerente VARCHAR, numero VARCHAR) : VOID
+de_traslado(numero VARCHAR) : VOID
     Los traslados no se eliminan: siempre se rechaza
-co_disponiblesTraslado(gerente VARCHAR, repuesto VARCHAR) : REFCURSOR
+co_disponiblesTraslado(repuesto VARCHAR) : REFCURSOR
     Otras sedes con unidades libres de un repuesto (o de todos), para pedir un traslado en vez de comprar
 -- Ordenes
-up_cierre_servicio(gerente VARCHAR, numero VARCHAR, medio_pago VARCHAR) : VARCHAR
+up_cierre_servicio(numero VARCHAR, medio_pago VARCHAR) : VARCHAR
     Cierra una orden en proceso de su sede, genera el cobro pendiente y devuelve el numero del movimiento
-up_cobro_servicio(gerente VARCHAR, numero VARCHAR) : VOID
+up_cobro_servicio(numero VARCHAR) : VOID
     Registra el pago del cobro pendiente de una orden de su sede
 co_garantiasVehiculo(placa VARCHAR) : REFCURSOR
     Garantias vigentes de un vehiculo con lo que cubre cada una
-up_garantia_servicio(gerente VARCHAR, garantia VARCHAR, estado VARCHAR) : VOID
+up_garantia_servicio(garantia VARCHAR, estado VARCHAR) : VOID
     Reclama o anula una garantia vigente de su sede
 up_garantiasVencidas() : INTEGER
     Marca como vencidas las garantias vigentes cuya fecha de fin ya paso y devuelve cuantas
 
 SV_TECNICO
 -- Servicios
-ad_servicio(tecnico VARCHAR, vehiculo VARCHAR) : VARCHAR
+ad_servicio(vehiculo VARCHAR) : VARCHAR
     Abre una orden de servicio en su sede y devuelve su numero
-up_servicio(tecnico VARCHAR, numero VARCHAR, estado VARCHAR) : VOID
+up_servicio(numero VARCHAR, estado VARCHAR) : VOID
     Finaliza o cancela una orden en proceso de su sede
-de_servicio(tecnico VARCHAR, numero VARCHAR) : VOID
+de_servicio(numero VARCHAR) : VOID
     Las ordenes no se eliminan: siempre se rechaza
-ad_detalle_servicio(tecnico VARCHAR, servicio VARCHAR, catalogo_servicio VARCHAR, tecnico_asignado VARCHAR) : INTEGER
+ad_detalle_servicio(servicio VARCHAR, catalogo_servicio VARCHAR, tecnico_asignado VARCHAR) : INTEGER
     Agrega un trabajo a una orden en proceso de su sede y devuelve su item
-co_valorTotalServicio(tecnico VARCHAR, numero VARCHAR) : NUMERIC
+co_valorTotalServicio(numero VARCHAR) : NUMERIC
     Valor total de una orden de su sede
-co_serviciosEnProcesoSede(tecnico VARCHAR) : REFCURSOR
+co_serviciosEnProcesoSede() : REFCURSOR
     Ordenes en proceso de su sede
 co_estadoServicioVehiculo(placa VARCHAR) : REFCURSOR
     Avance del servicio en proceso de un vehiculo
-up_detalle_servicio(tecnico VARCHAR, servicio VARCHAR, item INTEGER, estado VARCHAR, horas_trabajadas NUMERIC) : VOID
+up_detalle_servicio(servicio VARCHAR, item INTEGER, estado VARCHAR, horas_trabajadas NUMERIC) : VOID
     Registra las horas y el estado de un trabajo asignado a el
-up_diagnostico_servicio(tecnico VARCHAR, servicio VARCHAR, item INTEGER, diagnostico JSONB) : VOID
+up_diagnostico_servicio(servicio VARCHAR, item INTEGER, diagnostico JSONB) : VOID
     Registra el diagnostico de un trabajo asignado a el
-ad_recomendacion_servicio(tecnico VARCHAR, servicio VARCHAR, item INTEGER, recomendacion VARCHAR) : VOID
+ad_recomendacion_servicio(servicio VARCHAR, item INTEGER, recomendacion VARCHAR) : VOID
     Agrega una recomendacion al diagnostico de un trabajo asignado a el
-ad_consumo_servicio(tecnico VARCHAR, servicio VARCHAR, item INTEGER, repuesto VARCHAR, cantidad INTEGER) : VOID
+ad_consumo_servicio(servicio VARCHAR, item INTEGER, repuesto VARCHAR, cantidad INTEGER) : VOID
     Registra un repuesto usado en un trabajo en proceso asignado a el, al precio de venta
-up_consumo_servicio(tecnico VARCHAR, servicio VARCHAR, item INTEGER, repuesto VARCHAR, cantidad INTEGER) : VOID
+up_consumo_servicio(servicio VARCHAR, item INTEGER, repuesto VARCHAR, cantidad INTEGER) : VOID
     Corrige la cantidad de un repuesto usado en un trabajo en proceso asignado a el
-de_consumo_servicio(tecnico VARCHAR, servicio VARCHAR, item INTEGER, repuesto VARCHAR) : VOID
+de_consumo_servicio(servicio VARCHAR, item INTEGER, repuesto VARCHAR) : VOID
     Quita un repuesto que no se uso en un trabajo en proceso asignado a el
 -- Compras
-co_valorTotalCompra(tecnico VARCHAR, numero VARCHAR) : NUMERIC
+co_valorTotalCompra(numero VARCHAR) : NUMERIC
     Valor total de una compra de su sede
-co_repuestosPorAgotarseSede(tecnico VARCHAR) : REFCURSOR
+co_repuestosPorAgotarseSede() : REFCURSOR
     Repuestos por agotarse en su sede
 -- Ordenes
 co_garantiasVehiculo(placa VARCHAR) : REFCURSOR
@@ -3665,52 +3665,72 @@ co_garantiasVehiculo(placa VARCHAR) : REFCURSOR
 
 
 --Actores
+--Quien usa un servicio de actor se identifica por el usuario con el que inicio sesion, no por un parametro:
+--asi un tecnico no puede actuar como otro
+CREATE OR REPLACE FUNCTION fc_empleado_sesion()
+RETURNS VARCHAR AS $$
+DECLARE
+    empleado VARCHAR;
+BEGIN
+    SELECT e.persona INTO empleado
+    FROM EMPLEADOS e
+    WHERE session_user LIKE 'db%' AND e.persona = SUBSTRING(session_user FROM 3);
+
+    IF NOT FOUND THEN
+        RAISE EXCEPTION 'El usuario % no es empleado de ninguna sede', session_user;
+    END IF;
+
+    RETURN empleado;
+END;
+$$ LANGUAGE plpgsql STABLE;
+
+
 CREATE SCHEMA SV_GERENTE;
 
-CREATE OR REPLACE FUNCTION SV_GERENTE.ad_servicio(gerente VARCHAR, vehiculo VARCHAR)
+CREATE OR REPLACE FUNCTION SV_GERENTE.ad_servicio(vehiculo VARCHAR)
 RETURNS VARCHAR AS $$
 BEGIN
-    RETURN SV_SERVICIOS.ad(ad_servicio.gerente, ad_servicio.vehiculo);
+    RETURN SV_SERVICIOS.ad(fc_empleado_sesion(), ad_servicio.vehiculo);
 END;
 $$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public;
 
 
-CREATE OR REPLACE FUNCTION SV_GERENTE.up_servicio(gerente VARCHAR, numero VARCHAR, estado VARCHAR)
+CREATE OR REPLACE FUNCTION SV_GERENTE.up_servicio(numero VARCHAR, estado VARCHAR)
 RETURNS VOID AS $$
 BEGIN
-    PERFORM SV_SERVICIOS.up(up_servicio.gerente, up_servicio.numero, up_servicio.estado);
+    PERFORM SV_SERVICIOS.up(fc_empleado_sesion(), up_servicio.numero, up_servicio.estado);
 END;
 $$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public;
 
 
-CREATE OR REPLACE FUNCTION SV_GERENTE.de_servicio(gerente VARCHAR, numero VARCHAR)
+CREATE OR REPLACE FUNCTION SV_GERENTE.de_servicio(numero VARCHAR)
 RETURNS VOID AS $$
 BEGIN
-    PERFORM SV_SERVICIOS.de(de_servicio.gerente, de_servicio.numero);
+    PERFORM SV_SERVICIOS.de(fc_empleado_sesion(), de_servicio.numero);
 END;
 $$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public;
 
 
-CREATE OR REPLACE FUNCTION SV_GERENTE.ad_detalle_servicio(gerente VARCHAR, servicio VARCHAR, catalogo_servicio VARCHAR, tecnico VARCHAR)
+CREATE OR REPLACE FUNCTION SV_GERENTE.ad_detalle_servicio(servicio VARCHAR, catalogo_servicio VARCHAR, tecnico VARCHAR)
 RETURNS INTEGER AS $$
 BEGIN
-    RETURN SV_SERVICIOS.ad_detalle(ad_detalle_servicio.gerente, ad_detalle_servicio.servicio, ad_detalle_servicio.catalogo_servicio, ad_detalle_servicio.tecnico);
+    RETURN SV_SERVICIOS.ad_detalle(fc_empleado_sesion(), ad_detalle_servicio.servicio, ad_detalle_servicio.catalogo_servicio, ad_detalle_servicio.tecnico);
 END;
 $$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public;
 
 
-CREATE OR REPLACE FUNCTION SV_GERENTE.co_valorTotalServicio(gerente VARCHAR, numero VARCHAR)
+CREATE OR REPLACE FUNCTION SV_GERENTE.co_valorTotalServicio(numero VARCHAR)
 RETURNS NUMERIC AS $$
 BEGIN
-    RETURN SV_SERVICIOS.co_valorTotal(co_valorTotalServicio.gerente, co_valorTotalServicio.numero);
+    RETURN SV_SERVICIOS.co_valorTotal(fc_empleado_sesion(), co_valorTotalServicio.numero);
 END;
 $$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public;
 
 
-CREATE OR REPLACE FUNCTION SV_GERENTE.co_serviciosEnProcesoSede(gerente VARCHAR)
+CREATE OR REPLACE FUNCTION SV_GERENTE.co_serviciosEnProcesoSede()
 RETURNS REFCURSOR AS $$
 BEGIN
-    RETURN SV_SERVICIOS.co_enProceso(co_serviciosEnProcesoSede.gerente);
+    RETURN SV_SERVICIOS.co_enProceso(fc_empleado_sesion());
 END;
 $$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public;
 
@@ -3727,122 +3747,122 @@ $$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public;
 
 
 
-CREATE OR REPLACE FUNCTION SV_GERENTE.ad_consumo_servicio(gerente VARCHAR, servicio VARCHAR, item INTEGER, repuesto VARCHAR, cantidad INTEGER, precio_unidad NUMERIC)
+CREATE OR REPLACE FUNCTION SV_GERENTE.ad_consumo_servicio(servicio VARCHAR, item INTEGER, repuesto VARCHAR, cantidad INTEGER, precio_unidad NUMERIC)
 RETURNS VOID AS $$
 BEGIN
-    PERFORM SV_SERVICIOS.ad_consumo(ad_consumo_servicio.gerente, ad_consumo_servicio.servicio, ad_consumo_servicio.item, ad_consumo_servicio.repuesto, ad_consumo_servicio.cantidad, ad_consumo_servicio.precio_unidad);
+    PERFORM SV_SERVICIOS.ad_consumo(fc_empleado_sesion(), ad_consumo_servicio.servicio, ad_consumo_servicio.item, ad_consumo_servicio.repuesto, ad_consumo_servicio.cantidad, ad_consumo_servicio.precio_unidad);
 END;
 $$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public;
 
 
-CREATE OR REPLACE FUNCTION SV_GERENTE.up_consumo_servicio(gerente VARCHAR, servicio VARCHAR, item INTEGER, repuesto VARCHAR, cantidad INTEGER)
+CREATE OR REPLACE FUNCTION SV_GERENTE.up_consumo_servicio(servicio VARCHAR, item INTEGER, repuesto VARCHAR, cantidad INTEGER)
 RETURNS VOID AS $$
 BEGIN
-    PERFORM SV_SERVICIOS.up_consumo(up_consumo_servicio.gerente, up_consumo_servicio.servicio, up_consumo_servicio.item, up_consumo_servicio.repuesto, up_consumo_servicio.cantidad);
+    PERFORM SV_SERVICIOS.up_consumo(fc_empleado_sesion(), up_consumo_servicio.servicio, up_consumo_servicio.item, up_consumo_servicio.repuesto, up_consumo_servicio.cantidad);
 END;
 $$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public;
 
 
-CREATE OR REPLACE FUNCTION SV_GERENTE.de_consumo_servicio(gerente VARCHAR, servicio VARCHAR, item INTEGER, repuesto VARCHAR)
+CREATE OR REPLACE FUNCTION SV_GERENTE.de_consumo_servicio(servicio VARCHAR, item INTEGER, repuesto VARCHAR)
 RETURNS VOID AS $$
 BEGIN
-    PERFORM SV_SERVICIOS.de_consumo(de_consumo_servicio.gerente, de_consumo_servicio.servicio, de_consumo_servicio.item, de_consumo_servicio.repuesto);
+    PERFORM SV_SERVICIOS.de_consumo(fc_empleado_sesion(), de_consumo_servicio.servicio, de_consumo_servicio.item, de_consumo_servicio.repuesto);
 END;
 $$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public;
 
 
-CREATE OR REPLACE FUNCTION SV_GERENTE.ad_compra(gerente VARCHAR, proveedor VARCHAR)
+CREATE OR REPLACE FUNCTION SV_GERENTE.ad_compra(proveedor VARCHAR)
 RETURNS VARCHAR AS $$
 BEGIN
-    RETURN SV_COMPRAS.ad(ad_compra.gerente, ad_compra.proveedor);
+    RETURN SV_COMPRAS.ad(fc_empleado_sesion(), ad_compra.proveedor);
 END;
 $$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public;
 
 
-CREATE OR REPLACE FUNCTION SV_GERENTE.up_compra(gerente VARCHAR, numero VARCHAR, proveedor VARCHAR)
+CREATE OR REPLACE FUNCTION SV_GERENTE.up_compra(numero VARCHAR, proveedor VARCHAR)
 RETURNS VOID AS $$
 BEGIN
-    PERFORM SV_COMPRAS.up(up_compra.gerente, up_compra.numero, up_compra.proveedor);
+    PERFORM SV_COMPRAS.up(fc_empleado_sesion(), up_compra.numero, up_compra.proveedor);
 END;
 $$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public;
 
 
-CREATE OR REPLACE FUNCTION SV_GERENTE.de_compra(gerente VARCHAR, numero VARCHAR)
+CREATE OR REPLACE FUNCTION SV_GERENTE.de_compra(numero VARCHAR)
 RETURNS VOID AS $$
 BEGIN
-    PERFORM SV_COMPRAS.de(de_compra.gerente, de_compra.numero);
+    PERFORM SV_COMPRAS.de(fc_empleado_sesion(), de_compra.numero);
 END;
 $$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public;
 
 
-CREATE OR REPLACE FUNCTION SV_GERENTE.ad_detalle_compra(gerente VARCHAR, compra VARCHAR, repuesto VARCHAR, cantidad INTEGER, precio_unidad NUMERIC, justificacion VARCHAR DEFAULT NULL)
+CREATE OR REPLACE FUNCTION SV_GERENTE.ad_detalle_compra(compra VARCHAR, repuesto VARCHAR, cantidad INTEGER, precio_unidad NUMERIC, justificacion VARCHAR DEFAULT NULL)
 RETURNS VOID AS $$
 BEGIN
-    PERFORM SV_COMPRAS.ad_detalle(ad_detalle_compra.gerente, ad_detalle_compra.compra, ad_detalle_compra.repuesto, ad_detalle_compra.cantidad, ad_detalle_compra.precio_unidad, ad_detalle_compra.justificacion);
+    PERFORM SV_COMPRAS.ad_detalle(fc_empleado_sesion(), ad_detalle_compra.compra, ad_detalle_compra.repuesto, ad_detalle_compra.cantidad, ad_detalle_compra.precio_unidad, ad_detalle_compra.justificacion);
 END;
 $$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public;
 
 
-CREATE OR REPLACE FUNCTION SV_GERENTE.up_detalle_compra(gerente VARCHAR, compra VARCHAR, repuesto VARCHAR, cantidad INTEGER, precio_unidad NUMERIC)
+CREATE OR REPLACE FUNCTION SV_GERENTE.up_detalle_compra(compra VARCHAR, repuesto VARCHAR, cantidad INTEGER, precio_unidad NUMERIC)
 RETURNS VOID AS $$
 BEGIN
-    PERFORM SV_COMPRAS.up_detalle(up_detalle_compra.gerente, up_detalle_compra.compra, up_detalle_compra.repuesto, up_detalle_compra.cantidad, up_detalle_compra.precio_unidad);
+    PERFORM SV_COMPRAS.up_detalle(fc_empleado_sesion(), up_detalle_compra.compra, up_detalle_compra.repuesto, up_detalle_compra.cantidad, up_detalle_compra.precio_unidad);
 END;
 $$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public;
 
 
-CREATE OR REPLACE FUNCTION SV_GERENTE.de_detalle_compra(gerente VARCHAR, compra VARCHAR, repuesto VARCHAR)
+CREATE OR REPLACE FUNCTION SV_GERENTE.de_detalle_compra(compra VARCHAR, repuesto VARCHAR)
 RETURNS VOID AS $$
 BEGIN
-    PERFORM SV_COMPRAS.de_detalle(de_detalle_compra.gerente, de_detalle_compra.compra, de_detalle_compra.repuesto);
+    PERFORM SV_COMPRAS.de_detalle(fc_empleado_sesion(), de_detalle_compra.compra, de_detalle_compra.repuesto);
 END;
 $$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public;
 
 
-CREATE OR REPLACE FUNCTION SV_GERENTE.co_valorTotalCompra(gerente VARCHAR, numero VARCHAR)
+CREATE OR REPLACE FUNCTION SV_GERENTE.co_valorTotalCompra(numero VARCHAR)
 RETURNS NUMERIC AS $$
 BEGIN
-    RETURN SV_COMPRAS.co_valorTotal(co_valorTotalCompra.gerente, co_valorTotalCompra.numero);
+    RETURN SV_COMPRAS.co_valorTotal(fc_empleado_sesion(), co_valorTotalCompra.numero);
 END;
 $$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public;
 
 
-CREATE OR REPLACE FUNCTION SV_GERENTE.co_repuestosPorAgotarseSede(gerente VARCHAR)
+CREATE OR REPLACE FUNCTION SV_GERENTE.co_repuestosPorAgotarseSede()
 RETURNS REFCURSOR AS $$
 BEGIN
-    RETURN SV_COMPRAS.co_porAgotarse(co_repuestosPorAgotarseSede.gerente);
+    RETURN SV_COMPRAS.co_porAgotarse(fc_empleado_sesion());
 END;
 $$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public;
 
 --Traslados
-CREATE OR REPLACE FUNCTION SV_GERENTE.ad_traslado(gerente VARCHAR, repuesto VARCHAR, cantidad INTEGER, sede_sale VARCHAR, detalle VARCHAR)
+CREATE OR REPLACE FUNCTION SV_GERENTE.ad_traslado(repuesto VARCHAR, cantidad INTEGER, sede_sale VARCHAR, detalle VARCHAR)
 RETURNS VARCHAR AS $$
 BEGIN
-    RETURN SV_TRASLADOS.ad(ad_traslado.gerente, ad_traslado.repuesto, ad_traslado.cantidad, ad_traslado.sede_sale, ad_traslado.detalle);
+    RETURN SV_TRASLADOS.ad(fc_empleado_sesion(), ad_traslado.repuesto, ad_traslado.cantidad, ad_traslado.sede_sale, ad_traslado.detalle);
 END;
 $$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public;
 
 
-CREATE OR REPLACE FUNCTION SV_GERENTE.up_traslado(gerente VARCHAR, numero VARCHAR, estado VARCHAR)
+CREATE OR REPLACE FUNCTION SV_GERENTE.up_traslado(numero VARCHAR, estado VARCHAR)
 RETURNS VOID AS $$
 BEGIN
-    PERFORM SV_TRASLADOS.up(up_traslado.gerente, up_traslado.numero, up_traslado.estado);
+    PERFORM SV_TRASLADOS.up(fc_empleado_sesion(), up_traslado.numero, up_traslado.estado);
 END;
 $$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public;
 
 
-CREATE OR REPLACE FUNCTION SV_GERENTE.de_traslado(gerente VARCHAR, numero VARCHAR)
+CREATE OR REPLACE FUNCTION SV_GERENTE.de_traslado(numero VARCHAR)
 RETURNS VOID AS $$
 BEGIN
-    PERFORM SV_TRASLADOS.de(de_traslado.gerente, de_traslado.numero);
+    PERFORM SV_TRASLADOS.de(fc_empleado_sesion(), de_traslado.numero);
 END;
 $$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public;
 
 
-CREATE OR REPLACE FUNCTION SV_GERENTE.co_disponiblesTraslado(gerente VARCHAR, repuesto VARCHAR)
+CREATE OR REPLACE FUNCTION SV_GERENTE.co_disponiblesTraslado(repuesto VARCHAR)
 RETURNS REFCURSOR AS $$
 BEGIN
-    RETURN SV_TRASLADOS.co_disponibles(co_disponiblesTraslado.gerente, co_disponiblesTraslado.repuesto);
+    RETURN SV_TRASLADOS.co_disponibles(fc_empleado_sesion(), co_disponiblesTraslado.repuesto);
 END;
 $$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public;
 
@@ -3850,50 +3870,50 @@ $$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public;
 
 CREATE SCHEMA SV_TECNICO;
 
-CREATE OR REPLACE FUNCTION SV_TECNICO.ad_servicio(tecnico VARCHAR, vehiculo VARCHAR)
+CREATE OR REPLACE FUNCTION SV_TECNICO.ad_servicio(vehiculo VARCHAR)
 RETURNS VARCHAR AS $$
 BEGIN
-    RETURN SV_SERVICIOS.ad(ad_servicio.tecnico, ad_servicio.vehiculo);
+    RETURN SV_SERVICIOS.ad(fc_empleado_sesion(), ad_servicio.vehiculo);
 END;
 $$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public;
 
 
-CREATE OR REPLACE FUNCTION SV_TECNICO.up_servicio(tecnico VARCHAR, numero VARCHAR, estado VARCHAR)
+CREATE OR REPLACE FUNCTION SV_TECNICO.up_servicio(numero VARCHAR, estado VARCHAR)
 RETURNS VOID AS $$
 BEGIN
-    PERFORM SV_SERVICIOS.up(up_servicio.tecnico, up_servicio.numero, up_servicio.estado);
+    PERFORM SV_SERVICIOS.up(fc_empleado_sesion(), up_servicio.numero, up_servicio.estado);
 END;
 $$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public;
 
 
-CREATE OR REPLACE FUNCTION SV_TECNICO.de_servicio(tecnico VARCHAR, numero VARCHAR)
+CREATE OR REPLACE FUNCTION SV_TECNICO.de_servicio(numero VARCHAR)
 RETURNS VOID AS $$
 BEGIN
-    PERFORM SV_SERVICIOS.de(de_servicio.tecnico, de_servicio.numero);
+    PERFORM SV_SERVICIOS.de(fc_empleado_sesion(), de_servicio.numero);
 END;
 $$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public;
 
 
-CREATE OR REPLACE FUNCTION SV_TECNICO.ad_detalle_servicio(tecnico VARCHAR, servicio VARCHAR, catalogo_servicio VARCHAR, tecnico_asignado VARCHAR)
+CREATE OR REPLACE FUNCTION SV_TECNICO.ad_detalle_servicio(servicio VARCHAR, catalogo_servicio VARCHAR, tecnico_asignado VARCHAR)
 RETURNS INTEGER AS $$
 BEGIN
-    RETURN SV_SERVICIOS.ad_detalle(ad_detalle_servicio.tecnico, ad_detalle_servicio.servicio, ad_detalle_servicio.catalogo_servicio, ad_detalle_servicio.tecnico_asignado);
+    RETURN SV_SERVICIOS.ad_detalle(fc_empleado_sesion(), ad_detalle_servicio.servicio, ad_detalle_servicio.catalogo_servicio, ad_detalle_servicio.tecnico_asignado);
 END;
 $$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public;
 
 
-CREATE OR REPLACE FUNCTION SV_TECNICO.co_valorTotalServicio(tecnico VARCHAR, numero VARCHAR)
+CREATE OR REPLACE FUNCTION SV_TECNICO.co_valorTotalServicio(numero VARCHAR)
 RETURNS NUMERIC AS $$
 BEGIN
-    RETURN SV_SERVICIOS.co_valorTotal(co_valorTotalServicio.tecnico, co_valorTotalServicio.numero);
+    RETURN SV_SERVICIOS.co_valorTotal(fc_empleado_sesion(), co_valorTotalServicio.numero);
 END;
 $$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public;
 
 
-CREATE OR REPLACE FUNCTION SV_TECNICO.co_serviciosEnProcesoSede(tecnico VARCHAR)
+CREATE OR REPLACE FUNCTION SV_TECNICO.co_serviciosEnProcesoSede()
 RETURNS REFCURSOR AS $$
 BEGIN
-    RETURN SV_SERVICIOS.co_enProceso(co_serviciosEnProcesoSede.tecnico);
+    RETURN SV_SERVICIOS.co_enProceso(fc_empleado_sesion());
 END;
 $$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public;
 
@@ -3906,68 +3926,68 @@ END;
 $$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public;
 
 
-CREATE OR REPLACE FUNCTION SV_TECNICO.up_detalle_servicio(tecnico VARCHAR, servicio VARCHAR, item INTEGER, estado VARCHAR, horas_trabajadas NUMERIC)
+CREATE OR REPLACE FUNCTION SV_TECNICO.up_detalle_servicio(servicio VARCHAR, item INTEGER, estado VARCHAR, horas_trabajadas NUMERIC)
 RETURNS VOID AS $$
 BEGIN
-    PERFORM SV_SERVICIOS.up_detalle(up_detalle_servicio.tecnico, up_detalle_servicio.servicio, up_detalle_servicio.item, up_detalle_servicio.estado, up_detalle_servicio.horas_trabajadas);
+    PERFORM SV_SERVICIOS.up_detalle(fc_empleado_sesion(), up_detalle_servicio.servicio, up_detalle_servicio.item, up_detalle_servicio.estado, up_detalle_servicio.horas_trabajadas);
 END;
 $$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public;
 
 
-CREATE OR REPLACE FUNCTION SV_TECNICO.up_diagnostico_servicio(tecnico VARCHAR, servicio VARCHAR, item INTEGER, diagnostico JSONB)
+CREATE OR REPLACE FUNCTION SV_TECNICO.up_diagnostico_servicio(servicio VARCHAR, item INTEGER, diagnostico JSONB)
 RETURNS VOID AS $$
 BEGIN
-    PERFORM SV_SERVICIOS.up_diagnostico(up_diagnostico_servicio.tecnico, up_diagnostico_servicio.servicio, up_diagnostico_servicio.item, up_diagnostico_servicio.diagnostico);
+    PERFORM SV_SERVICIOS.up_diagnostico(fc_empleado_sesion(), up_diagnostico_servicio.servicio, up_diagnostico_servicio.item, up_diagnostico_servicio.diagnostico);
 END;
 $$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public;
 
 
-CREATE OR REPLACE FUNCTION SV_TECNICO.ad_recomendacion_servicio(tecnico VARCHAR, servicio VARCHAR, item INTEGER, recomendacion VARCHAR)
+CREATE OR REPLACE FUNCTION SV_TECNICO.ad_recomendacion_servicio(servicio VARCHAR, item INTEGER, recomendacion VARCHAR)
 RETURNS VOID AS $$
 BEGIN
-    PERFORM SV_SERVICIOS.ad_recomendacion(ad_recomendacion_servicio.tecnico, ad_recomendacion_servicio.servicio, ad_recomendacion_servicio.item, ad_recomendacion_servicio.recomendacion);
+    PERFORM SV_SERVICIOS.ad_recomendacion(fc_empleado_sesion(), ad_recomendacion_servicio.servicio, ad_recomendacion_servicio.item, ad_recomendacion_servicio.recomendacion);
 END;
 $$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public;
 
 
 --El tecnico no indica el precio: siempre se toma el precio de venta del repuesto.
-CREATE OR REPLACE FUNCTION SV_TECNICO.ad_consumo_servicio(tecnico VARCHAR, servicio VARCHAR, item INTEGER, repuesto VARCHAR, cantidad INTEGER)
+CREATE OR REPLACE FUNCTION SV_TECNICO.ad_consumo_servicio(servicio VARCHAR, item INTEGER, repuesto VARCHAR, cantidad INTEGER)
 RETURNS VOID AS $$
 BEGIN
-    PERFORM SV_SERVICIOS.ad_consumo(ad_consumo_servicio.tecnico, ad_consumo_servicio.servicio, ad_consumo_servicio.item, ad_consumo_servicio.repuesto, ad_consumo_servicio.cantidad, NULL);
+    PERFORM SV_SERVICIOS.ad_consumo(fc_empleado_sesion(), ad_consumo_servicio.servicio, ad_consumo_servicio.item, ad_consumo_servicio.repuesto, ad_consumo_servicio.cantidad, NULL);
 END;
 $$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public;
 
 
-CREATE OR REPLACE FUNCTION SV_TECNICO.up_consumo_servicio(tecnico VARCHAR, servicio VARCHAR, item INTEGER, repuesto VARCHAR, cantidad INTEGER)
+CREATE OR REPLACE FUNCTION SV_TECNICO.up_consumo_servicio(servicio VARCHAR, item INTEGER, repuesto VARCHAR, cantidad INTEGER)
 RETURNS VOID AS $$
 BEGIN
-    PERFORM SV_SERVICIOS.up_consumo(up_consumo_servicio.tecnico, up_consumo_servicio.servicio, up_consumo_servicio.item, up_consumo_servicio.repuesto, up_consumo_servicio.cantidad);
+    PERFORM SV_SERVICIOS.up_consumo(fc_empleado_sesion(), up_consumo_servicio.servicio, up_consumo_servicio.item, up_consumo_servicio.repuesto, up_consumo_servicio.cantidad);
 END;
 $$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public;
 
 
-CREATE OR REPLACE FUNCTION SV_TECNICO.de_consumo_servicio(tecnico VARCHAR, servicio VARCHAR, item INTEGER, repuesto VARCHAR)
+CREATE OR REPLACE FUNCTION SV_TECNICO.de_consumo_servicio(servicio VARCHAR, item INTEGER, repuesto VARCHAR)
 RETURNS VOID AS $$
 BEGIN
-    PERFORM SV_SERVICIOS.de_consumo(de_consumo_servicio.tecnico, de_consumo_servicio.servicio, de_consumo_servicio.item, de_consumo_servicio.repuesto);
+    PERFORM SV_SERVICIOS.de_consumo(fc_empleado_sesion(), de_consumo_servicio.servicio, de_consumo_servicio.item, de_consumo_servicio.repuesto);
 END;
 $$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public;
 
 
 
-CREATE OR REPLACE FUNCTION SV_TECNICO.co_valorTotalCompra(tecnico VARCHAR, numero VARCHAR)
+CREATE OR REPLACE FUNCTION SV_TECNICO.co_valorTotalCompra(numero VARCHAR)
 RETURNS NUMERIC AS $$
 BEGIN
-    RETURN SV_COMPRAS.co_valorTotal(co_valorTotalCompra.tecnico, co_valorTotalCompra.numero);
+    RETURN SV_COMPRAS.co_valorTotal(fc_empleado_sesion(), co_valorTotalCompra.numero);
 END;
 $$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public;
 
 
-CREATE OR REPLACE FUNCTION SV_TECNICO.co_repuestosPorAgotarseSede(tecnico VARCHAR)
+CREATE OR REPLACE FUNCTION SV_TECNICO.co_repuestosPorAgotarseSede()
 RETURNS REFCURSOR AS $$
 BEGIN
-    RETURN SV_COMPRAS.co_porAgotarse(co_repuestosPorAgotarseSede.tecnico);
+    RETURN SV_COMPRAS.co_porAgotarse(fc_empleado_sesion());
 END;
 $$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public;
 
@@ -3980,17 +4000,17 @@ BEGIN
 END;
 $$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public;
 
-CREATE OR REPLACE FUNCTION SV_GERENTE.up_cierre_servicio(gerente VARCHAR, numero VARCHAR, medio_pago VARCHAR)
+CREATE OR REPLACE FUNCTION SV_GERENTE.up_cierre_servicio(numero VARCHAR, medio_pago VARCHAR)
 RETURNS VARCHAR AS $$
 BEGIN
-    RETURN SV_SERVICIOS.up_cierre(up_cierre_servicio.gerente, up_cierre_servicio.numero, up_cierre_servicio.medio_pago);
+    RETURN SV_SERVICIOS.up_cierre(fc_empleado_sesion(), up_cierre_servicio.numero, up_cierre_servicio.medio_pago);
 END;
 $$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public;
 
-CREATE OR REPLACE FUNCTION SV_GERENTE.up_cobro_servicio(gerente VARCHAR, numero VARCHAR)
+CREATE OR REPLACE FUNCTION SV_GERENTE.up_cobro_servicio(numero VARCHAR)
 RETURNS VOID AS $$
 BEGIN
-    PERFORM SV_SERVICIOS.up_cobro(up_cobro_servicio.gerente, up_cobro_servicio.numero);
+    PERFORM SV_SERVICIOS.up_cobro(fc_empleado_sesion(), up_cobro_servicio.numero);
 END;
 $$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public;
 
@@ -4001,10 +4021,10 @@ BEGIN
 END;
 $$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public;
 
-CREATE OR REPLACE FUNCTION SV_GERENTE.up_garantia_servicio(gerente VARCHAR, garantia VARCHAR, estado VARCHAR)
+CREATE OR REPLACE FUNCTION SV_GERENTE.up_garantia_servicio(garantia VARCHAR, estado VARCHAR)
 RETURNS VOID AS $$
 BEGIN
-    PERFORM SV_SERVICIOS.up_garantia(up_garantia_servicio.gerente, up_garantia_servicio.garantia, up_garantia_servicio.estado);
+    PERFORM SV_SERVICIOS.up_garantia(fc_empleado_sesion(), up_garantia_servicio.garantia, up_garantia_servicio.estado);
 END;
 $$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public;
 
@@ -4018,135 +4038,220 @@ $$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public;
 
 
 --Seguridad
--- Las funciones de rol no funcionan el la DB de la Universidad
-/* CREATE ROLE mecadata_gerente;
+--Usuarios y roles: un rol por actor y un usuario por persona.
+CREATE ROLE mecadata_gerente;
 CREATE ROLE mecadata_tecnico;
+CREATE ROLE mecadata_dueno;
 
+CREATE USER db3030303030 PASSWORD 'MecaData2026';
+CREATE USER db8080808080 PASSWORD 'MecaData2026';
+CREATE USER db1212121212 PASSWORD 'MecaData2026';
+CREATE USER db2020202020 PASSWORD 'MecaData2026';
+CREATE USER db5050505050 PASSWORD 'MecaData2026';
+CREATE USER db6060606060 PASSWORD 'MecaData2026';
+CREATE USER db1111111111 PASSWORD 'MecaData2026';
+CREATE USER db1313131313 PASSWORD 'MecaData2026';
+CREATE USER db1414141414 PASSWORD 'MecaData2026';
+CREATE USER dueno_red_automotriz PASSWORD 'MecaData2026';
+
+GRANT mecadata_gerente TO db3030303030, db8080808080, db1212121212;
+GRANT mecadata_tecnico TO db2020202020, db5050505050, db6060606060, db1111111111, db1313131313, db1414141414;
+GRANT mecadata_dueno TO dueno_red_automotriz;
+
+REVOKE ALL ON ALL TABLES IN SCHEMA public FROM PUBLIC;
+REVOKE EXECUTE ON ALL FUNCTIONS IN SCHEMA public FROM PUBLIC;
+REVOKE EXECUTE ON ALL FUNCTIONS IN SCHEMA SV_SERVICIOS, SV_COMPRAS, SV_TRASLADOS FROM PUBLIC;
+REVOKE EXECUTE ON ALL FUNCTIONS IN SCHEMA SV_GERENTE, SV_TECNICO FROM PUBLIC;
+REVOKE ALL ON SCHEMA SV_SERVICIOS, SV_COMPRAS, SV_TRASLADOS, SV_GERENTE, SV_TECNICO FROM PUBLIC;
+ALTER DEFAULT PRIVILEGES REVOKE EXECUTE ON FUNCTIONS FROM PUBLIC;
+
+--Privilegios sobre acciones: cada actor solo usa los servicios de su esquema
 GRANT USAGE ON SCHEMA SV_GERENTE TO mecadata_gerente;
 GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA SV_GERENTE TO mecadata_gerente;
 
 GRANT USAGE ON SCHEMA SV_TECNICO TO mecadata_tecnico;
-GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA SV_TECNICO TO mecadata_tecnico; */
+GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA SV_TECNICO TO mecadata_tecnico;
 
---REVOKE ALL ON ALL TABLES IN SCHEMA public FROM PUBLIC;
---REVOKE EXECUTE ON ALL FUNCTIONS IN SCHEMA public FROM PUBLIC;
---REVOKE EXECUTE ON ALL FUNCTIONS IN SCHEMA SV_SERVICIOS FROM PUBLIC;
---REVOKE EXECUTE ON ALL FUNCTIONS IN SCHEMA SV_COMPRAS FROM PUBLIC;
---REVOKE EXECUTE ON ALL FUNCTIONS IN SCHEMA SV_GERENTE FROM PUBLIC;
---REVOKE EXECUTE ON ALL FUNCTIONS IN SCHEMA SV_TECNICO FROM PUBLIC;
---REVOKE EXECUTE ON ALL FUNCTIONS IN SCHEMA SV_DUENO FROM PUBLIC;
-
--- Alternativa
-/* GRANT USAGE ON SCHEMA SV_TECNICO TO db1000107428;
-GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA SV_TECNICO TO db1000107428;
-
-GRANT USAGE ON SCHEMA SV_GERENTE TO db1000099272;
-GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA SV_GERENTE TO db1000099272; */
+--Privilegios sobre datos: el dueno solo consulta los reportes 
+GRANT SELECT ON GANANCIAS_SEDES, VALORES_TECNICOS, COBROS_CLIENTES, REPUESTOS_POR_AGOTARSE,
+                COBERTURA_GARANTIAS, DISPONIBLES_TRASLADO TO mecadata_dueno;
 
 
 --XSeguridad
 /*
+REVOKE SELECT ON GANANCIAS_SEDES, VALORES_TECNICOS, COBROS_CLIENTES, REPUESTOS_POR_AGOTARSE,
+                COBERTURA_GARANTIAS, DISPONIBLES_TRASLADO FROM mecadata_dueno;
 REVOKE EXECUTE ON ALL FUNCTIONS IN SCHEMA SV_GERENTE FROM mecadata_gerente;
 REVOKE USAGE ON SCHEMA SV_GERENTE FROM mecadata_gerente;
 REVOKE EXECUTE ON ALL FUNCTIONS IN SCHEMA SV_TECNICO FROM mecadata_tecnico;
 REVOKE USAGE ON SCHEMA SV_TECNICO FROM mecadata_tecnico;
+ALTER DEFAULT PRIVILEGES GRANT EXECUTE ON FUNCTIONS TO PUBLIC;
 
-DROP FUNCTION IF EXISTS SV_GERENTE.ad_servicio(VARCHAR, VARCHAR);
-DROP FUNCTION IF EXISTS SV_GERENTE.up_servicio(VARCHAR, VARCHAR, VARCHAR);
-DROP FUNCTION IF EXISTS SV_GERENTE.de_servicio(VARCHAR, VARCHAR);
-DROP FUNCTION IF EXISTS SV_GERENTE.ad_detalle_servicio(VARCHAR, VARCHAR, VARCHAR, VARCHAR);
-DROP FUNCTION IF EXISTS SV_GERENTE.co_valorTotalServicio(VARCHAR, VARCHAR);
-DROP FUNCTION IF EXISTS SV_GERENTE.co_serviciosEnProcesoSede(VARCHAR);
+DROP FUNCTION IF EXISTS SV_GERENTE.ad_servicio(VARCHAR);
+DROP FUNCTION IF EXISTS SV_GERENTE.up_servicio(VARCHAR, VARCHAR);
+DROP FUNCTION IF EXISTS SV_GERENTE.de_servicio(VARCHAR);
+DROP FUNCTION IF EXISTS SV_GERENTE.ad_detalle_servicio(VARCHAR, VARCHAR, VARCHAR);
+DROP FUNCTION IF EXISTS SV_GERENTE.co_valorTotalServicio(VARCHAR);
+DROP FUNCTION IF EXISTS SV_GERENTE.co_serviciosEnProcesoSede();
 DROP FUNCTION IF EXISTS SV_GERENTE.co_estadoServicioVehiculo(VARCHAR);
-DROP FUNCTION IF EXISTS SV_TECNICO.ad_servicio(VARCHAR, VARCHAR);
-DROP FUNCTION IF EXISTS SV_TECNICO.up_servicio(VARCHAR, VARCHAR, VARCHAR);
-DROP FUNCTION IF EXISTS SV_TECNICO.de_servicio(VARCHAR, VARCHAR);
-DROP FUNCTION IF EXISTS SV_TECNICO.ad_detalle_servicio(VARCHAR, VARCHAR, VARCHAR, VARCHAR);
-DROP FUNCTION IF EXISTS SV_TECNICO.co_serviciosEnProcesoSede(VARCHAR);
+DROP FUNCTION IF EXISTS SV_GERENTE.ad_consumo_servicio(VARCHAR, INTEGER, VARCHAR, INTEGER, NUMERIC);
+DROP FUNCTION IF EXISTS SV_GERENTE.up_consumo_servicio(VARCHAR, INTEGER, VARCHAR, INTEGER);
+DROP FUNCTION IF EXISTS SV_GERENTE.de_consumo_servicio(VARCHAR, INTEGER, VARCHAR);
+DROP FUNCTION IF EXISTS SV_GERENTE.ad_compra(VARCHAR);
+DROP FUNCTION IF EXISTS SV_GERENTE.up_compra(VARCHAR, VARCHAR);
+DROP FUNCTION IF EXISTS SV_GERENTE.de_compra(VARCHAR);
+DROP FUNCTION IF EXISTS SV_GERENTE.ad_detalle_compra(VARCHAR, VARCHAR, INTEGER, NUMERIC, VARCHAR);
+DROP FUNCTION IF EXISTS SV_GERENTE.up_detalle_compra(VARCHAR, VARCHAR, INTEGER, NUMERIC);
+DROP FUNCTION IF EXISTS SV_GERENTE.de_detalle_compra(VARCHAR, VARCHAR);
+DROP FUNCTION IF EXISTS SV_GERENTE.co_valorTotalCompra(VARCHAR);
+DROP FUNCTION IF EXISTS SV_GERENTE.co_repuestosPorAgotarseSede();
+DROP FUNCTION IF EXISTS SV_GERENTE.ad_traslado(VARCHAR, INTEGER, VARCHAR, VARCHAR);
+DROP FUNCTION IF EXISTS SV_GERENTE.up_traslado(VARCHAR, VARCHAR);
+DROP FUNCTION IF EXISTS SV_GERENTE.de_traslado(VARCHAR);
+DROP FUNCTION IF EXISTS SV_GERENTE.co_disponiblesTraslado(VARCHAR);
+DROP FUNCTION IF EXISTS SV_TECNICO.ad_servicio(VARCHAR);
+DROP FUNCTION IF EXISTS SV_TECNICO.up_servicio(VARCHAR, VARCHAR);
+DROP FUNCTION IF EXISTS SV_TECNICO.de_servicio(VARCHAR);
+DROP FUNCTION IF EXISTS SV_TECNICO.ad_detalle_servicio(VARCHAR, VARCHAR, VARCHAR);
+DROP FUNCTION IF EXISTS SV_TECNICO.co_valorTotalServicio(VARCHAR);
+DROP FUNCTION IF EXISTS SV_TECNICO.co_serviciosEnProcesoSede();
 DROP FUNCTION IF EXISTS SV_TECNICO.co_estadoServicioVehiculo(VARCHAR);
-DROP FUNCTION IF EXISTS SV_TECNICO.co_valorTotalServicio(VARCHAR, VARCHAR);
-DROP FUNCTION IF EXISTS SV_TECNICO.up_detalle_servicio(VARCHAR, VARCHAR, INTEGER, VARCHAR, NUMERIC);
-DROP FUNCTION IF EXISTS SV_TECNICO.up_diagnostico_servicio(VARCHAR, VARCHAR, INTEGER, JSONB);
-DROP FUNCTION IF EXISTS SV_TECNICO.ad_recomendacion_servicio(VARCHAR, VARCHAR, INTEGER, VARCHAR);
-DROP FUNCTION IF EXISTS SV_GERENTE.ad_consumo_servicio(VARCHAR, VARCHAR, INTEGER, VARCHAR, INTEGER, NUMERIC);
-DROP FUNCTION IF EXISTS SV_GERENTE.up_consumo_servicio(VARCHAR, VARCHAR, INTEGER, VARCHAR, INTEGER);
-DROP FUNCTION IF EXISTS SV_GERENTE.de_consumo_servicio(VARCHAR, VARCHAR, INTEGER, VARCHAR);
-DROP FUNCTION IF EXISTS SV_TECNICO.ad_consumo_servicio(VARCHAR, VARCHAR, INTEGER, VARCHAR, INTEGER);
-DROP FUNCTION IF EXISTS SV_TECNICO.up_consumo_servicio(VARCHAR, VARCHAR, INTEGER, VARCHAR, INTEGER);
-DROP FUNCTION IF EXISTS SV_TECNICO.de_consumo_servicio(VARCHAR, VARCHAR, INTEGER, VARCHAR);
-DROP FUNCTION IF EXISTS SV_GERENTE.ad_compra(VARCHAR, VARCHAR);
-DROP FUNCTION IF EXISTS SV_GERENTE.up_compra(VARCHAR, VARCHAR, VARCHAR);
-DROP FUNCTION IF EXISTS SV_GERENTE.de_compra(VARCHAR, VARCHAR);
-DROP FUNCTION IF EXISTS SV_GERENTE.ad_detalle_compra(VARCHAR, VARCHAR, VARCHAR, INTEGER, NUMERIC, VARCHAR);
-DROP FUNCTION IF EXISTS SV_GERENTE.up_detalle_compra(VARCHAR, VARCHAR, VARCHAR, INTEGER, NUMERIC);
-DROP FUNCTION IF EXISTS SV_GERENTE.de_detalle_compra(VARCHAR, VARCHAR, VARCHAR);
-DROP FUNCTION IF EXISTS SV_GERENTE.co_valorTotalCompra(VARCHAR, VARCHAR);
-DROP FUNCTION IF EXISTS SV_GERENTE.co_repuestosPorAgotarseSede(VARCHAR);
-DROP FUNCTION IF EXISTS SV_GERENTE.ad_traslado(VARCHAR, VARCHAR, INTEGER, VARCHAR, VARCHAR);
-DROP FUNCTION IF EXISTS SV_GERENTE.up_traslado(VARCHAR, VARCHAR, VARCHAR);
-DROP FUNCTION IF EXISTS SV_GERENTE.de_traslado(VARCHAR, VARCHAR);
-DROP FUNCTION IF EXISTS SV_GERENTE.co_disponiblesTraslado(VARCHAR, VARCHAR);
-DROP FUNCTION IF EXISTS SV_TECNICO.co_valorTotalCompra(VARCHAR, VARCHAR);
-DROP FUNCTION IF EXISTS SV_TECNICO.co_repuestosPorAgotarseSede(VARCHAR);
+DROP FUNCTION IF EXISTS SV_TECNICO.up_detalle_servicio(VARCHAR, INTEGER, VARCHAR, NUMERIC);
+DROP FUNCTION IF EXISTS SV_TECNICO.up_diagnostico_servicio(VARCHAR, INTEGER, JSONB);
+DROP FUNCTION IF EXISTS SV_TECNICO.ad_recomendacion_servicio(VARCHAR, INTEGER, VARCHAR);
+DROP FUNCTION IF EXISTS SV_TECNICO.ad_consumo_servicio(VARCHAR, INTEGER, VARCHAR, INTEGER);
+DROP FUNCTION IF EXISTS SV_TECNICO.up_consumo_servicio(VARCHAR, INTEGER, VARCHAR, INTEGER);
+DROP FUNCTION IF EXISTS SV_TECNICO.de_consumo_servicio(VARCHAR, INTEGER, VARCHAR);
+DROP FUNCTION IF EXISTS SV_TECNICO.co_valorTotalCompra(VARCHAR);
+DROP FUNCTION IF EXISTS SV_TECNICO.co_repuestosPorAgotarseSede();
+DROP FUNCTION IF EXISTS SV_TECNICO.co_garantiasVehiculo(VARCHAR);
+DROP FUNCTION IF EXISTS SV_GERENTE.up_cierre_servicio(VARCHAR, VARCHAR);
+DROP FUNCTION IF EXISTS SV_GERENTE.up_cobro_servicio(VARCHAR);
+DROP FUNCTION IF EXISTS SV_GERENTE.co_garantiasVehiculo(VARCHAR);
+DROP FUNCTION IF EXISTS SV_GERENTE.up_garantia_servicio(VARCHAR, VARCHAR);
+DROP FUNCTION IF EXISTS SV_GERENTE.up_garantiasVencidas();
+DROP FUNCTION IF EXISTS fc_empleado_sesion();
 
 DROP SCHEMA IF EXISTS SV_GERENTE;
 DROP SCHEMA IF EXISTS SV_TECNICO;
 
+DROP USER IF EXISTS db3030303030;
+DROP USER IF EXISTS db8080808080;
+DROP USER IF EXISTS db1212121212;
+DROP USER IF EXISTS db2020202020;
+DROP USER IF EXISTS db5050505050;
+DROP USER IF EXISTS db6060606060;
+DROP USER IF EXISTS db1111111111;
+DROP USER IF EXISTS db1313131313;
+DROP USER IF EXISTS db1414141414;
+DROP USER IF EXISTS dueno_red_automotriz;
 DROP ROLE IF EXISTS mecadata_gerente;
 DROP ROLE IF EXISTS mecadata_tecnico;
+DROP ROLE IF EXISTS mecadata_dueno;
 */
 
 
 --SeguridadOK
+--Cada cuenta inicia sesion con su usuario aqui se simula con SET SESSION AUTHORIZATION.
 
--- Cuenta: Gerente
+-- Cuenta: Gerente (Sofia Martinez, S01)
+SET SESSION AUTHORIZATION db3030303030;
 
 -- Caso 1: La gerente de S01 consulta las ordenes en proceso de su sede: OS26-00000001
 BEGIN;
-SELECT SV_GERENTE.co_serviciosEnProcesoSede('3030303030');
+SELECT SV_GERENTE.co_serviciosEnProcesoSede();
 FETCH ALL IN "co_enProceso";
 COMMIT;
 
 -- Caso 2: Consulta el valor total de la compra C000000010 de su sede: 25 x 19000 + 5 x 60000 + 2 x 25000 = 825000
-SELECT SV_GERENTE.co_valorTotalCompra('3030303030', 'C000000010');
+SELECT SV_GERENTE.co_valorTotalCompra('C000000010');
+RESET SESSION AUTHORIZATION;
 
 
--- Cuenta: Tecnico
+-- Cuenta: Tecnico (Camila Torres, S01)
+SET SESSION AUTHORIZATION db5050505050;
 
--- Caso 3: La tecnica 5050505050 registra 2 horas y finaliza su trabajo (item 2 de OS26-00000001)
-SELECT SV_TECNICO.up_detalle_servicio('5050505050', 'OS26-00000001', 2, 'F', 2);
+-- Caso 3: Registra 2 horas y finaliza su trabajo (item 2 de OS26-00000001)
+SELECT SV_TECNICO.up_detalle_servicio('OS26-00000001', 2, 'F', 2);
+RESET SESSION AUTHORIZATION;
 
--- Caso 4: El tecnico 6060606060 consulta los repuestos por agotarse en su sede (S02)
+-- Cuenta: Tecnico (Jorge Ramirez, S02)
+SET SESSION AUTHORIZATION db6060606060;
+
+-- Caso 4: Consulta los repuestos por agotarse en su sede (S02)
 BEGIN;
-SELECT SV_TECNICO.co_repuestosPorAgotarseSede('6060606060');
+SELECT SV_TECNICO.co_repuestosPorAgotarseSede();
 FETCH ALL IN "co_porAgotarse";
 COMMIT;
+RESET SESSION AUTHORIZATION;
+
+
+-- Cuenta: Dueno
+SET SESSION AUTHORIZATION dueno_red_automotriz;
+
+-- Caso 5: Consulta los reportes: ganancias de las sedes y garantias vigentes
+SELECT * FROM GANANCIAS_SEDES ORDER BY mes, sede;
+SELECT garantia, orden, placa, servicio_cubierto, cubre_hoy FROM COBERTURA_GARANTIAS ORDER BY garantia;
+RESET SESSION AUTHORIZATION;
 
 
 
 --SeguridadNoOK
 /*
--- Cuenta: Gerente
+-- Cuenta: Gerente (Sofia Martinez, S01)
+SET SESSION AUTHORIZATION db3030303030;
 
 -- Caso 1: No puede usar los servicios del tecnico
-SELECT SV_TECNICO.up_detalle_servicio('2020202020', 'OS26-00000001', 3, 'F', 1);
+-- 'permiso denegado al esquema sv_tecnico'
+SELECT SV_TECNICO.up_detalle_servicio('OS26-00000001', 3, 'F', 1);
 
 -- Caso 2: No puede saltarse los servicios y leer la tabla directamente
+-- 'permiso denegado a la tabla servicios'
 SELECT * FROM SERVICIOS;
 
--- Caso 3: No puede usar el componente directamente
-SELECT SV_COMPRAS.de('3030303030', 'C000000010');
+-- Caso 3: No puede usar el componente directamente (y con el, decir que es otro empleado)
+-- 'permiso denegado al esquema sv_compras'
+SELECT SV_COMPRAS.de('8080808080', 'C000000010');
+RESET SESSION AUTHORIZATION;
 
 
--- Cuenta: Tecnico
+-- Cuenta: Tecnico (Luis Perez, S01)
+SET SESSION AUTHORIZATION db2020202020;
 
 -- Caso 4: No puede usar los servicios del gerente (el tecnico no registra compras)
-SELECT SV_GERENTE.ad_compra('3030303030', '900123456');
+-- 'permiso denegado al esquema sv_gerente'
+SELECT SV_GERENTE.ad_compra('900123456');
+
+-- Caso 5: Ya no puede actuar como otro tecnico: el servicio lo identifica por su usuario.
+-- El item 2 de OS26-00000001 es de Camila
+-- up_detalle lanza 'El detalle no existe o no esta asignado al tecnico'
+SELECT SV_TECNICO.up_detalle_servicio('OS26-00000001', 2, 'F', 3);
+RESET SESSION AUTHORIZATION;
 
 
+-- Cuenta: Dueno
+SET SESSION AUTHORIZATION dueno_red_automotriz;
+
+-- Caso 6: Solo consulta los reportes: no lee las tablas ni usa los servicios
+-- 'permiso denegado a la tabla movimientos', 'permiso denegado al esquema sv_gerente'
+SELECT * FROM MOVIMIENTOS;
+SELECT SV_GERENTE.co_valorTotalCompra('C000000010');
+RESET SESSION AUTHORIZATION;
+
+
+-- Cuenta: Usuario sin rol (PUBLIC)
+CREATE USER visitante PASSWORD 'MecaData2026';
+SET SESSION AUTHORIZATION visitante;
+
+-- Caso 7: PUBLIC no ejecuta ninguna funcion de los servicios ni lee los reportes
+-- 'permiso denegado al esquema sv_servicios', 'permiso denegado a la funcion fc_empleado_sesion',
+-- 'permiso denegado a la vista ganancias_sedes'
+SELECT SV_SERVICIOS.co_valorTotal('3030303030', 'OS26-00000001');
+SELECT fc_empleado_sesion();
+SELECT * FROM GANANCIAS_SEDES;
+RESET SESSION AUTHORIZATION;
+DROP USER visitante;
 */
-
-
 
 
 
@@ -4219,20 +4324,23 @@ BEGIN;
 
 -- Paso 1 : Laura consulta los repuestos por agotarse de su sede y abre una compra
 --      a "Frenos Ya LTDA". Queda con el numero consecutivo, la fecha de hoy y en la sede de Laura (S02).
-SELECT SV_GERENTE.co_repuestosPorAgotarseSede('8080808080');
+SET SESSION AUTHORIZATION db8080808080;
+SELECT SV_GERENTE.co_repuestosPorAgotarseSede();
 FETCH ALL IN "co_porAgotarse";
 CLOSE "co_porAgotarse";
-SELECT SV_GERENTE.ad_compra('8080808080', '900654321');
+SELECT SV_GERENTE.ad_compra('900654321');
+RESET SESSION AUTHORIZATION;
 SELECT * FROM COMPRAS WHERE numero = 'C000000012';
 
 -- Paso 2 : Laura agrega 12 pastillas de freno (R002) sin indicar precio
 --      y se toma el precio de referencia del proveedor (45000). Luego intenta agregar filtros
 --      de aceite (R001) sin precio. "Frenos Ya" no tiene precio de referencia para ese repuesto
 --      y el sistema le pide indicarlo.
-SELECT SV_GERENTE.ad_detalle_compra('8080808080', 'C000000012', 'R002', 12, NULL);
+SET SESSION AUTHORIZATION db8080808080;
+SELECT SV_GERENTE.ad_detalle_compra('C000000012', 'R002', 12, NULL);
 DO $$
 BEGIN
-    PERFORM SV_GERENTE.ad_detalle_compra('8080808080', 'C000000012', 'R001', 5, NULL);
+    PERFORM SV_GERENTE.ad_detalle_compra('C000000012', 'R001', 5, NULL);
     RAISE NOTICE 'FALLA LA PRUEBA: se agrego un detalle sin precio';
 EXCEPTION WHEN OTHERS THEN
     RAISE NOTICE 'Rechazado como se esperaba: %', SQLERRM;
@@ -4243,19 +4351,21 @@ $$;
 --      lo rechaza. Luego la corrige a 10 unidades a 44000 cada una.
 DO $$
 BEGIN
-    PERFORM SV_GERENTE.up_detalle_compra('8080808080', 'C000000012', 'R002', 0, NULL);
+    PERFORM SV_GERENTE.up_detalle_compra('C000000012', 'R002', 0, NULL);
     RAISE NOTICE 'FALLA LA PRUEBA: se acepto una cantidad de cero';
 EXCEPTION WHEN OTHERS THEN
     RAISE NOTICE 'Rechazado como se esperaba: %', SQLERRM;
 END;
 $$;
-SELECT SV_GERENTE.up_detalle_compra('8080808080', 'C000000012', 'R002', 10, 44000);
+SELECT SV_GERENTE.up_detalle_compra('C000000012', 'R002', 10, 44000);
 
 -- Paso 4 : Jorge, tecnico de la Sede Sur, intenta subir la cantidad de la compra
---      y el sistema lo rechaza: las compras solo las modifica la gerente.
+--      y el sistema lo rechaza: su rol no puede usar los servicios del gerente.
+RESET SESSION AUTHORIZATION;
+SET SESSION AUTHORIZATION db6060606060;
 DO $$
 BEGIN
-    PERFORM SV_COMPRAS.up_detalle('6060606060', 'C000000012', 'R002', 50, NULL);
+    PERFORM SV_GERENTE.up_detalle_compra('C000000012', 'R002', 50, NULL);
     RAISE NOTICE 'FALLA LA PRUEBA: un tecnico modifico una compra';
 EXCEPTION WHEN OTHERS THEN
     RAISE NOTICE 'Rechazado como se esperaba: %', SQLERRM;
@@ -4264,15 +4374,18 @@ $$;
 
 -- Paso 5 : Laura verifica que la compra quedo bien: un solo detalle de 10 pastillas
 --      a 44000, valor total de 440000, y las pastillas disponibles en su sede aumentaron en 10.
+RESET SESSION AUTHORIZATION;
 SELECT  c.numero, c.fecha, c.sede, c.proveedor,
         dc.repuesto, dc.cantidad, dc.precio_unidad
 FROM COMPRAS c
 JOIN DETALLE_COMPRAS dc ON dc.compra = c.numero
 WHERE c.numero = 'C000000012';
-SELECT SV_GERENTE.co_valorTotalCompra('8080808080', 'C000000012');
-SELECT SV_GERENTE.co_repuestosPorAgotarseSede('8080808080');
+SET SESSION AUTHORIZATION db8080808080;
+SELECT SV_GERENTE.co_valorTotalCompra('C000000012');
+SELECT SV_GERENTE.co_repuestosPorAgotarseSede();
 FETCH ALL IN "co_porAgotarse";
 
+RESET SESSION AUTHORIZATION;
 ROLLBACK;
 
 
@@ -4361,16 +4474,19 @@ BEGIN;
 
 -- Paso 1 : Luis abre la orden para el vehiculo DEF456.
 --      Queda con el numero consecutivo, la fecha de hoy, en estado E y en la sede de Luis (S01).
-SELECT SV_TECNICO.ad_servicio('2020202020', 'DEF456');
+SET SESSION AUTHORIZATION db2020202020;
+SELECT SV_TECNICO.ad_servicio('DEF456');
+RESET SESSION AUTHORIZATION;
 SELECT * FROM SERVICIOS WHERE numero = 'OS26-00000024';
 
 -- Paso 2 : Luis agrega el cambio de aceite (CS01) y se lo asigna a si mismo.
 --      Queda como item 1, en estado E y con el precio local de S01 (160000).
 --      Luego intenta agregar la alineacion (CS03), que S01 no tiene habilitada, y el sistema lo rechaza.
-SELECT SV_TECNICO.ad_detalle_servicio('2020202020', 'OS26-00000024', 'CS01', '2020202020');
+SET SESSION AUTHORIZATION db2020202020;
+SELECT SV_TECNICO.ad_detalle_servicio('OS26-00000024', 'CS01', '2020202020');
 DO $$
 BEGIN
-    PERFORM SV_TECNICO.ad_detalle_servicio('2020202020', 'OS26-00000024', 'CS03', '2020202020');
+    PERFORM SV_TECNICO.ad_detalle_servicio('OS26-00000024', 'CS03', '2020202020');
     RAISE NOTICE 'FALLA LA PRUEBA: se agrego un servicio que la sede no tiene habilitado';
 EXCEPTION WHEN OTHERS THEN
     RAISE NOTICE 'Rechazado como se esperaba: %', SQLERRM;
@@ -4381,7 +4497,7 @@ $$;
 --      que trabaja en la Sede Sur, y el sistema lo rechaza.
 DO $$
 BEGIN
-    PERFORM SV_TECNICO.ad_detalle_servicio('2020202020', 'OS26-00000024', 'CS02', '6060606060');
+    PERFORM SV_TECNICO.ad_detalle_servicio('OS26-00000024', 'CS02', '6060606060');
     RAISE NOTICE 'FALLA LA PRUEBA: se asigno un trabajo a un tecnico de otra sede';
 EXCEPTION WHEN OTHERS THEN
     RAISE NOTICE 'Rechazado como se esperaba: %', SQLERRM;
@@ -4390,17 +4506,21 @@ $$;
 
 -- Paso 4 : Camila intenta registrar horas en el trabajo de Luis y el sistema lo rechaza.
 --      Luis intenta cerrar la orden con el cambio de aceite aun en proceso y el sistema lo rechaza.
+RESET SESSION AUTHORIZATION;
+SET SESSION AUTHORIZATION db5050505050;
 DO $$
 BEGIN
-    PERFORM SV_TECNICO.up_detalle_servicio('5050505050', 'OS26-00000024', 1, 'F', 2);
+    PERFORM SV_TECNICO.up_detalle_servicio('OS26-00000024', 1, 'F', 2);
     RAISE NOTICE 'FALLA LA PRUEBA: una tecnica registro trabajo en un detalle que no es suyo';
 EXCEPTION WHEN OTHERS THEN
     RAISE NOTICE 'Rechazado como se esperaba: %', SQLERRM;
 END;
 $$;
+RESET SESSION AUTHORIZATION;
+SET SESSION AUTHORIZATION db2020202020;
 DO $$
 BEGIN
-    PERFORM SV_TECNICO.up_servicio('2020202020', 'OS26-00000024', 'F');
+    PERFORM SV_TECNICO.up_servicio('OS26-00000024', 'F');
     RAISE NOTICE 'FALLA LA PRUEBA: se finalizo una orden con detalles en proceso';
 EXCEPTION WHEN OTHERS THEN
     RAISE NOTICE 'Rechazado como se esperaba: %', SQLERRM;
@@ -4411,11 +4531,12 @@ $$;
 --      La fecha de fin se asigna automaticamente y el valor total a cobrar es 160000.
 --      Se verifica que la orden y su detalle quedaron en F, con fecha de fin, tecnico, horas,
 --      valor y diagnostico.
-SELECT SV_TECNICO.up_diagnostico_servicio('2020202020', 'OS26-00000024', 1,
+SELECT SV_TECNICO.up_diagnostico_servicio('OS26-00000024', 1,
     '{"sintomas": ["testigo de cambio de aceite encendido"], "hallazgos": "Aceite degradado y filtro saturado", "recomendaciones": ["proximo cambio en 5000 km"]}');
-SELECT SV_TECNICO.up_detalle_servicio('2020202020', 'OS26-00000024', 1, 'F', 1.5);
-SELECT SV_TECNICO.up_servicio('2020202020', 'OS26-00000024', 'F');
-SELECT SV_TECNICO.co_valorTotalServicio('2020202020', 'OS26-00000024');
+SELECT SV_TECNICO.up_detalle_servicio('OS26-00000024', 1, 'F', 1.5);
+SELECT SV_TECNICO.up_servicio('OS26-00000024', 'F');
+SELECT SV_TECNICO.co_valorTotalServicio('OS26-00000024');
+RESET SESSION AUTHORIZATION;
 SELECT  s.numero, s.estado AS estadoOrden, s.fecha_fin AS finOrden,
         d.item, d.estado AS estadoDetalle, d.fecha_fin AS finDetalle,
         d.tecnico, d.horas_trabajadas, d.valor_cobrado,
@@ -4467,8 +4588,7 @@ INVENTARIO (vista)
 Eliminacion
 -------------------
 Los traslados no se eliminan; uno que ya no se necesita o que se registro mal se cancela.
-SV_TRASLADOS.de (componente), tg_1_TRASLADOS_bd (tg.restringe)
--
+SV_TRASLADOS.de (componente), tg_1_TRASLADOS_bd (tg.restringe) */
 
 /* CRUD de ORDENES
 
@@ -4537,40 +4657,47 @@ BEGIN;
 -- Paso 1 : Sofia abre la orden para DEF456 y le agrega la revision de frenos (CS02) asignada a Luis.
 --      Queda en estado E, en la sede de Sofia (S01), con el precio base del catalogo (220000)
 --      porque S01 no tiene precio local para ese servicio.
-SELECT SV_GERENTE.ad_servicio('3030303030', 'DEF456');
-SELECT SV_GERENTE.ad_detalle_servicio('3030303030', (SELECT MAX(numero) FROM SERVICIOS), 'CS02', '2020202020');
+SET SESSION AUTHORIZATION db3030303030;
+SELECT set_config('prueba.orden', SV_GERENTE.ad_servicio('DEF456'), false);
+SELECT SV_GERENTE.ad_detalle_servicio(current_setting('prueba.orden'), 'CS02', '2020202020');
+RESET SESSION AUTHORIZATION;
 SELECT * FROM SERVICIOS WHERE numero = (SELECT MAX(numero) FROM SERVICIOS);
 
 -- Paso 2 : Luis intenta cargar 999 pastillas (R002) y el sistema lo rechaza: la sede no tiene tantas.
 --      Luego carga por error 1 filtro de aceite (R001), lo quita, y carga las 2 pastillas, que quedan al precio de venta (60000).
 --      Al final el detalle solo tiene el consumo de las pastillas.
+SET SESSION AUTHORIZATION db2020202020;
 DO $$
 BEGIN
-    PERFORM SV_TECNICO.ad_consumo_servicio('2020202020', (SELECT MAX(numero) FROM SERVICIOS), 1, 'R002', 999);
+    PERFORM SV_TECNICO.ad_consumo_servicio(current_setting('prueba.orden'), 1, 'R002', 999);
     RAISE NOTICE 'FALLA LA PRUEBA: se consumieron mas repuestos de los que tiene la sede';
 EXCEPTION WHEN OTHERS THEN
     RAISE NOTICE 'Rechazado como se esperaba: %', SQLERRM;
 END;
 $$;
-SELECT SV_TECNICO.ad_consumo_servicio('2020202020', (SELECT MAX(numero) FROM SERVICIOS), 1, 'R001', 1);
-SELECT SV_TECNICO.de_consumo_servicio('2020202020', (SELECT MAX(numero) FROM SERVICIOS), 1, 'R001');
-SELECT SV_TECNICO.ad_consumo_servicio('2020202020', (SELECT MAX(numero) FROM SERVICIOS), 1, 'R002', 2);
+SELECT SV_TECNICO.ad_consumo_servicio(current_setting('prueba.orden'), 1, 'R001', 1);
+SELECT SV_TECNICO.de_consumo_servicio(current_setting('prueba.orden'), 1, 'R001');
+SELECT SV_TECNICO.ad_consumo_servicio(current_setting('prueba.orden'), 1, 'R002', 2);
+RESET SESSION AUTHORIZATION;
 SELECT servicio, item, repuesto, cantidad, precio_unidad, fecha_uso
 FROM CONSUMOS WHERE servicio = (SELECT MAX(numero) FROM SERVICIOS);
 
 -- Paso 3 : Camila intenta cargar un consumo en el trabajo de Luis y el sistema lo rechaza.
 --      Sofia intenta cerrar la orden con el trabajo aun en proceso y el sistema lo rechaza.
+SET SESSION AUTHORIZATION db5050505050;
 DO $$
 BEGIN
-    PERFORM SV_TECNICO.ad_consumo_servicio('5050505050', (SELECT MAX(numero) FROM SERVICIOS), 1, 'R001', 1);
+    PERFORM SV_TECNICO.ad_consumo_servicio(current_setting('prueba.orden'), 1, 'R001', 1);
     RAISE NOTICE 'FALLA LA PRUEBA: una tecnica registro un consumo en un detalle que no es suyo';
 EXCEPTION WHEN OTHERS THEN
     RAISE NOTICE 'Rechazado como se esperaba: %', SQLERRM;
 END;
 $$;
+RESET SESSION AUTHORIZATION;
+SET SESSION AUTHORIZATION db3030303030;
 DO $$
 BEGIN
-    PERFORM SV_GERENTE.up_cierre_servicio('3030303030', (SELECT MAX(numero) FROM SERVICIOS), 'E');
+    PERFORM SV_GERENTE.up_cierre_servicio(current_setting('prueba.orden'), 'E');
     RAISE NOTICE 'FALLA LA PRUEBA: se cerro una orden con detalles en proceso';
 EXCEPTION WHEN OTHERS THEN
     RAISE NOTICE 'Rechazado como se esperaba: %', SQLERRM;
@@ -4581,12 +4708,16 @@ $$;
 --      vigente, desde hoy, por los 6 meses de la plantilla de CS02, con el kilometraje actual del
 --      vehiculo y la pieza consumida (R002).
 --      Luego intenta cargar otro consumo en el trabajo ya finalizado y el sistema lo rechaza.
-SELECT SV_TECNICO.up_detalle_servicio('2020202020', (SELECT MAX(numero) FROM SERVICIOS), 1, 'F', 1.5);
+RESET SESSION AUTHORIZATION;
+SET SESSION AUTHORIZATION db2020202020;
+SELECT SV_TECNICO.up_detalle_servicio(current_setting('prueba.orden'), 1, 'F', 1.5);
+RESET SESSION AUTHORIZATION;
 SELECT g.numero, g.estado, g.fecha_inicio, g.fecha_fin, g.km_inicio, g.condiciones -> 'piezas' AS piezas
 FROM GARANTIAS g WHERE g.servicio = (SELECT MAX(numero) FROM SERVICIOS);
+SET SESSION AUTHORIZATION db2020202020;
 DO $$
 BEGIN
-    PERFORM SV_TECNICO.ad_consumo_servicio('2020202020', (SELECT MAX(numero) FROM SERVICIOS), 1, 'R001', 1);
+    PERFORM SV_TECNICO.ad_consumo_servicio(current_setting('prueba.orden'), 1, 'R001', 1);
     RAISE NOTICE 'FALLA LA PRUEBA: se registro un consumo en un detalle finalizado';
 EXCEPTION WHEN OTHERS THEN
     RAISE NOTICE 'Rechazado como se esperaba: %', SQLERRM;
@@ -4596,23 +4727,28 @@ $$;
 -- Paso 5 : Laura, gerente de la Sede Sur, intenta cerrar la orden de la Sede Norte y el sistema lo rechaza.
 --      Sofia la cierra con pago en efectivo: la orden queda en F y se genera un cobro pendiente por
 --      el valor total (220000 + 2 x 60000 = 340000). Sofia intenta cerrarla otra vez y el sistema lo rechaza.
+RESET SESSION AUTHORIZATION;
+SET SESSION AUTHORIZATION db8080808080;
 DO $$
 BEGIN
-    PERFORM SV_GERENTE.up_cierre_servicio('8080808080', (SELECT MAX(numero) FROM SERVICIOS), 'E');
+    PERFORM SV_GERENTE.up_cierre_servicio(current_setting('prueba.orden'), 'E');
     RAISE NOTICE 'FALLA LA PRUEBA: una gerente cerro una orden de otra sede';
 EXCEPTION WHEN OTHERS THEN
     RAISE NOTICE 'Rechazado como se esperaba: %', SQLERRM;
 END;
 $$;
-SELECT SV_GERENTE.up_cierre_servicio('3030303030', (SELECT MAX(numero) FROM SERVICIOS), 'E');
+RESET SESSION AUTHORIZATION;
+SET SESSION AUTHORIZATION db3030303030;
+SELECT SV_GERENTE.up_cierre_servicio(current_setting('prueba.orden'), 'E');
 DO $$
 BEGIN
-    PERFORM SV_GERENTE.up_cierre_servicio('3030303030', (SELECT MAX(numero) FROM SERVICIOS), 'E');
+    PERFORM SV_GERENTE.up_cierre_servicio(current_setting('prueba.orden'), 'E');
     RAISE NOTICE 'FALLA LA PRUEBA: se cerro dos veces la misma orden';
 EXCEPTION WHEN OTHERS THEN
     RAISE NOTICE 'Rechazado como se esperaba: %', SQLERRM;
 END;
 $$;
+RESET SESSION AUTHORIZATION;
 SELECT s.numero, s.estado AS estadoOrden, c.medio_pago, m.valor, m.estado AS estadoCobro
 FROM SERVICIOS s
 JOIN COBROS c ON c.orden = s.numero
@@ -4621,15 +4757,17 @@ WHERE s.numero = (SELECT MAX(numero) FROM SERVICIOS);
 
 -- Paso 6 : Sofia registra el pago: el cobro pasa a P. Si intenta registrarlo otra vez, el sistema lo rechaza
 --      porque ya no hay un cobro pendiente.
-SELECT SV_GERENTE.up_cobro_servicio('3030303030', (SELECT MAX(numero) FROM SERVICIOS));
+SET SESSION AUTHORIZATION db3030303030;
+SELECT SV_GERENTE.up_cobro_servicio(current_setting('prueba.orden'));
 DO $$
 BEGIN
-    PERFORM SV_GERENTE.up_cobro_servicio('3030303030', (SELECT MAX(numero) FROM SERVICIOS));
+    PERFORM SV_GERENTE.up_cobro_servicio(current_setting('prueba.orden'));
     RAISE NOTICE 'FALLA LA PRUEBA: se pago dos veces el mismo cobro';
 EXCEPTION WHEN OTHERS THEN
     RAISE NOTICE 'Rechazado como se esperaba: %', SQLERRM;
 END;
 $$;
+RESET SESSION AUTHORIZATION;
 SELECT m.numero, m.valor, m.estado, m.fecha
 FROM COBROS c JOIN MOVIMIENTOS m ON m.numero = c.movimiento
 WHERE c.orden = (SELECT MAX(numero) FROM SERVICIOS);
@@ -4638,16 +4776,16 @@ WHERE c.orden = (SELECT MAX(numero) FROM SERVICIOS);
 --      (la de esta orden sigue vigente) y consulta las garantias de DEF456: la de la revision de frenos
 --      aparece cubriendo hoy, con la pieza R002 y su tope de tiempo. Sofia reclama la garantia.
 --      Si intenta reclamarla de nuevo, el sistema lo rechaza: ya no esta vigente.
+SELECT set_config('prueba.garantia', (SELECT g.numero FROM GARANTIAS g WHERE g.servicio = current_setting('prueba.orden')), false);
+SET SESSION AUTHORIZATION db3030303030;
 SELECT SV_GERENTE.up_garantiasVencidas();
 SELECT SV_GERENTE.co_garantiasVehiculo('DEF456');
 FETCH ALL IN "co_garantias";
 CLOSE "co_garantias";
-SELECT SV_GERENTE.up_garantia_servicio('3030303030',
-    (SELECT g.numero FROM GARANTIAS g WHERE g.servicio = (SELECT MAX(numero) FROM SERVICIOS)), 'R');
+SELECT SV_GERENTE.up_garantia_servicio(current_setting('prueba.garantia'), 'R');
 DO $$
 BEGIN
-    PERFORM SV_GERENTE.up_garantia_servicio('3030303030',
-        (SELECT g.numero FROM GARANTIAS g WHERE g.servicio = (SELECT MAX(numero) FROM SERVICIOS)), 'R');
+    PERFORM SV_GERENTE.up_garantia_servicio(current_setting('prueba.garantia'), 'R');
     RAISE NOTICE 'FALLA LA PRUEBA: se reclamo dos veces la misma garantia';
 EXCEPTION WHEN OTHERS THEN
     RAISE NOTICE 'Rechazado como se esperaba: %', SQLERRM;
@@ -4656,6 +4794,7 @@ $$;
 
 -- Paso 8 : Se verifica el resultado final: orden F, un solo detalle F con su tecnico, horas y valor,
 --      el cobro pagado por 340000 y la garantia reclamada con la pieza consumida.
+RESET SESSION AUTHORIZATION;
 SELECT  s.numero, s.estado AS estadoOrden, d.item, d.estado AS estadoDetalle, d.tecnico, d.horas_trabajadas,
         d.valor_cobrado, m.valor AS valorCobrado, m.estado AS estadoCobro,
         g.numero AS garantia, g.estado AS estadoGarantia, g.condiciones -> 'piezas' AS piezas
