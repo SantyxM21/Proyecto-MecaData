@@ -87,6 +87,12 @@ INSERT INTO CATALOGO_SERVICIOS (codigo, nombre, descripcion, precio_base, tiempo
     ('CS05', 'Cambio de embrague', 'Cambio del kit de embrague', 1900000.00, 6),
     ('CS06', 'Mantenimiento general', 'Revision de 40 puntos y cambio de fluidos', 750000.00, 4);
 
+UPDATE CATALOGO_SERVICIOS SET garantia = '{"descripcion": "Cubre fugas del filtro de aceite", "cobertura": {"meses": 1, "km": 1000}, "exclusiones": ["aceite distinto al recomendado"]}' WHERE codigo = 'CS01';
+UPDATE CATALOGO_SERVICIOS SET garantia = '{"descripcion": "Cubre desgaste prematuro de pastillas", "cobertura": {"meses": 6, "km": 10000}, "exclusiones": ["discos rayados", "uso en competencia"]}' WHERE codigo = 'CS02';
+UPDATE CATALOGO_SERVICIOS SET garantia = '{"descripcion": "Cubre fallas del ajuste de motor", "cobertura": {"meses": 12, "km": 20000}, "exclusiones": ["sobrecalentamiento por falta de refrigerante", "combustible adulterado"]}' WHERE codigo = 'CS04';
+UPDATE CATALOGO_SERVICIOS SET garantia = '{"descripcion": "Cubre el kit de embrague instalado", "cobertura": {"meses": 6, "km": null}, "exclusiones": ["mal uso del embrague"]}' WHERE codigo = 'CS05';
+UPDATE CATALOGO_SERVICIOS SET garantia = '{"descripcion": "Cubre los fluidos y filtros cambiados", "cobertura": {"meses": 3, "km": 5000}, "exclusiones": ["fugas por golpes"]}' WHERE codigo = 'CS06';
+
 INSERT INTO OFERTAS_SERVICIOS (habilitado, precio_local, catalogo_servicio, sede) VALUES
     (TRUE, 160000.00, 'CS01', 'S01'),
     (TRUE, NULL, 'CS02', 'S01'),
@@ -104,13 +110,13 @@ INSERT INTO OFERTAS_SERVICIOS (habilitado, precio_local, catalogo_servicio, sede
     (TRUE, NULL, 'CS05', 'S03'),
     (TRUE, NULL, 'CS06', 'S03');
 
-INSERT INTO REPUESTOS (serie, tipo, nombre) VALUES
-    ('R001', 'Filtro', 'Filtro de aceite'),
-    ('R002', 'Freno', 'Pastillas de freno'),
-    ('R003', 'Motor', 'Kit de empaques de motor'),
-    ('R004', 'Transmision', 'Kit de embrague'),
-    ('R005', 'Lubricante', 'Aceite 5W30 (galon)'),
-    ('R006', 'Freno', 'Liquido de frenos');
+INSERT INTO REPUESTOS (serie, tipo, nombre, precio_venta) VALUES
+    ('R001', 'Filtro', 'Filtro de aceite', 25000.00),
+    ('R002', 'Freno', 'Pastillas de freno', 60000.00),
+    ('R003', 'Motor', 'Kit de empaques de motor', 780000.00),
+    ('R004', 'Transmision', 'Kit de embrague', 640000.00),
+    ('R005', 'Lubricante', 'Aceite 5W30 (galon)', 75000.00),
+    ('R006', 'Freno', 'Liquido de frenos', 32000.00);
 
 INSERT INTO SERVICIOS (numero, fecha_inicio, fecha_fin, estado, vehiculo, sede) VALUES
     ('OS26-00000001', '2026-11-03', NULL, 'E', 'ABC123', 'S01'),
@@ -141,106 +147,38 @@ SELECT setval('SQ_SERVICIOS_numero',
 
 INSERT INTO DETALLE_ORDENES (item, valor_cobrado, estado, fecha_inicio, fecha_fin, catalogo_servicio, servicio, tecnico, horas_trabajadas, diagnostico) VALUES
     (1, 160000.00, 'E', '2026-11-03', NULL, 'CS01', 'OS26-00000001', '2020202020', 1.50, NULL),
-    (1, 220000.00, 'F', '2026-09-14', '2026-09-15', 'CS02', 'OS26-00000002', '2020202020', 2, '{"sintomas": ["ruido al frenar", "pedal esponjoso"], "hallazgos": "Pastillas delanteras al 10% de vida util", "recomendaciones": ["cambiar discos en 5000 km"]}'),
-    (1, 230000.00, 'F', '2026-10-05', '2026-10-06', 'CS02', 'OS26-00000003', '6060606060', 2.50, '{"sintomas": ["vibracion al frenar"], "hallazgos": "Pastillas cristalizadas"}'),
-    (1, 3800000.00, 'F', '2026-09-03', '2026-09-08', 'CS04', 'OS26-00000005', '2020202020', 18, '{"sintomas": ["perdida de potencia", "humo azul en el escape"], "hallazgos": "Empaque de culata y anillos desgastados", "recomendaciones": ["cambio de aceite a los 1000 km"]}'),
-    (2, 750000.00, 'F', '2026-09-03', '2026-09-04', 'CS06', 'OS26-00000005', '5050505050', 4.50, NULL),
-    (1, 1950000.00, 'F', '2026-09-22', '2026-09-24', 'CS05', 'OS26-00000006', '2020202020', 6.50, '{"sintomas": ["el embrague patina"], "hallazgos": "Disco de embrague al limite de desgaste"}'),
-    (2, 160000.00, 'F', '2026-09-22', '2026-09-22', 'CS01', 'OS26-00000006', '5050505050', 1, NULL),
-    (1, 3800000.00, 'F', '2026-10-02', '2026-10-07', 'CS04', 'OS26-00000007', '2020202020', 15, NULL),
-    (2, 220000.00, 'F', '2026-10-02', '2026-10-03', 'CS02', 'OS26-00000007', '5050505050', 2, NULL),
-    (1, 750000.00, 'F', '2026-10-14', '2026-10-14', 'CS06', 'OS26-00000008', '5050505050', 3.50, NULL),
-    (2, 160000.00, 'F', '2026-10-14', '2026-10-14', 'CS01', 'OS26-00000008', '5050505050', 1.50, NULL),
-    (1, 3800000.00, 'F', '2026-10-20', '2026-10-24', 'CS04', 'OS26-00000009', '2020202020', 17, '{"sintomas": ["perdida de potencia", "humo azul en el escape"], "hallazgos": "Empaque de culata y anillos desgastados", "recomendaciones": ["cambio de aceite a los 1000 km"]}'),
-    (1, 1950000.00, 'F', '2026-10-27', '2026-10-29', 'CS05', 'OS26-00000010', '2020202020', 7, NULL),
-    (1, 220000.00, 'F', '2026-11-05', '2026-11-05', 'CS02', 'OS26-00000011', '5050505050', 2.50, NULL),
-    (2, 750000.00, 'F', '2026-11-05', '2026-11-06', 'CS06', 'OS26-00000011', '5050505050', 4, NULL),
+    (1, 220000.00, 'E', '2026-09-14', '2026-09-15', 'CS02', 'OS26-00000002', '2020202020', 2, '{"sintomas": ["ruido al frenar", "pedal esponjoso"], "hallazgos": "Pastillas delanteras al 10% de vida util", "recomendaciones": ["cambiar discos en 5000 km"]}'),
+    (1, 230000.00, 'E', '2026-10-05', '2026-10-06', 'CS02', 'OS26-00000003', '6060606060', 2.50, '{"sintomas": ["vibracion al frenar"], "hallazgos": "Pastillas cristalizadas"}'),
+    (1, 3800000.00, 'E', '2026-09-03', '2026-09-08', 'CS04', 'OS26-00000005', '2020202020', 18, '{"sintomas": ["perdida de potencia", "humo azul en el escape"], "hallazgos": "Empaque de culata y anillos desgastados", "recomendaciones": ["cambio de aceite a los 1000 km"]}'),
+    (2, 750000.00, 'E', '2026-09-03', '2026-09-04', 'CS06', 'OS26-00000005', '5050505050', 4.50, NULL),
+    (1, 1950000.00, 'E', '2026-09-22', '2026-09-24', 'CS05', 'OS26-00000006', '2020202020', 6.50, '{"sintomas": ["el embrague patina"], "hallazgos": "Disco de embrague al limite de desgaste"}'),
+    (2, 160000.00, 'E', '2026-09-22', '2026-09-22', 'CS01', 'OS26-00000006', '5050505050', 1, NULL),
+    (1, 3800000.00, 'E', '2026-10-02', '2026-10-07', 'CS04', 'OS26-00000007', '2020202020', 15, NULL),
+    (2, 220000.00, 'E', '2026-10-02', '2026-10-03', 'CS02', 'OS26-00000007', '5050505050', 2, NULL),
+    (1, 750000.00, 'E', '2026-10-14', '2026-10-14', 'CS06', 'OS26-00000008', '5050505050', 3.50, NULL),
+    (2, 160000.00, 'E', '2026-10-14', '2026-10-14', 'CS01', 'OS26-00000008', '5050505050', 1.50, NULL),
+    (1, 3800000.00, 'E', '2026-10-20', '2026-10-24', 'CS04', 'OS26-00000009', '2020202020', 17, '{"sintomas": ["perdida de potencia", "humo azul en el escape"], "hallazgos": "Empaque de culata y anillos desgastados", "recomendaciones": ["cambio de aceite a los 1000 km"]}'),
+    (1, 1950000.00, 'E', '2026-10-27', '2026-10-29', 'CS05', 'OS26-00000010', '2020202020', 7, NULL),
+    (1, 220000.00, 'E', '2026-11-05', '2026-11-05', 'CS02', 'OS26-00000011', '5050505050', 2.50, NULL),
+    (2, 750000.00, 'E', '2026-11-05', '2026-11-06', 'CS06', 'OS26-00000011', '5050505050', 4, NULL),
     (1, 160000.00, 'E', '2026-11-10', NULL, 'CS01', 'OS26-00000012', '5050505050', NULL, NULL),
-    (1, 3600000.00, 'F', '2026-09-08', '2026-09-12', 'CS04', 'OS26-00000013', '1111111111', 17, '{"sintomas": ["perdida de potencia", "humo azul en el escape"], "hallazgos": "Empaque de culata y anillos desgastados", "recomendaciones": ["cambio de aceite a los 1000 km"]}'),
-    (2, 230000.00, 'F', '2026-09-08', '2026-09-09', 'CS02', 'OS26-00000013', '6060606060', 2, NULL),
-    (1, 720000.00, 'F', '2026-09-25', '2026-09-25', 'CS06', 'OS26-00000014', '1111111111', 4, NULL),
-    (2, 155000.00, 'F', '2026-09-25', '2026-09-25', 'CS01', 'OS26-00000014', '6060606060', 1, NULL),
-    (1, 3600000.00, 'F', '2026-10-09', '2026-10-15', 'CS04', 'OS26-00000015', '1111111111', 14, NULL),
-    (1, 230000.00, 'F', '2026-10-22', '2026-10-22', 'CS02', 'OS26-00000016', '6060606060', 3, NULL),
-    (2, 720000.00, 'F', '2026-10-22', '2026-10-23', 'CS06', 'OS26-00000016', '1111111111', 4.50, NULL),
-    (1, 3600000.00, 'F', '2026-10-28', '2026-10-31', 'CS04', 'OS26-00000017', '1111111111', 16, NULL),
+    (1, 3600000.00, 'E', '2026-09-08', '2026-09-12', 'CS04', 'OS26-00000013', '1111111111', 17, '{"sintomas": ["perdida de potencia", "humo azul en el escape"], "hallazgos": "Empaque de culata y anillos desgastados", "recomendaciones": ["cambio de aceite a los 1000 km"]}'),
+    (2, 230000.00, 'E', '2026-09-08', '2026-09-09', 'CS02', 'OS26-00000013', '6060606060', 2, NULL),
+    (1, 720000.00, 'E', '2026-09-25', '2026-09-25', 'CS06', 'OS26-00000014', '1111111111', 4, NULL),
+    (2, 155000.00, 'E', '2026-09-25', '2026-09-25', 'CS01', 'OS26-00000014', '6060606060', 1, NULL),
+    (1, 3600000.00, 'E', '2026-10-09', '2026-10-15', 'CS04', 'OS26-00000015', '1111111111', 14, NULL),
+    (1, 230000.00, 'E', '2026-10-22', '2026-10-22', 'CS02', 'OS26-00000016', '6060606060', 3, NULL),
+    (2, 720000.00, 'E', '2026-10-22', '2026-10-23', 'CS06', 'OS26-00000016', '1111111111', 4.50, NULL),
+    (1, 3600000.00, 'E', '2026-10-28', '2026-10-31', 'CS04', 'OS26-00000017', '1111111111', 16, NULL),
     (1, 230000.00, 'E', '2026-11-11', NULL, 'CS02', 'OS26-00000018', '6060606060', NULL, NULL),
-    (1, 1900000.00, 'F', '2026-09-15', '2026-09-17', 'CS05', 'OS26-00000019', '1313131313', 5.50, '{"sintomas": ["el embrague patina"], "hallazgos": "Disco de embrague al limite de desgaste"}'),
-    (2, 85000.00, 'F', '2026-09-15', '2026-09-15', 'CS03', 'OS26-00000019', '1414141414', 1, NULL),
-    (1, 750000.00, 'F', '2026-10-06', '2026-10-07', 'CS06', 'OS26-00000020', '1414141414', 4, NULL),
-    (2, 220000.00, 'F', '2026-10-06', '2026-10-07', 'CS02', 'OS26-00000020', '1414141414', 2, NULL),
-    (3, 150000.00, 'F', '2026-10-06', '2026-10-06', 'CS01', 'OS26-00000020', '1313131313', 1.50, NULL),
-    (1, 1900000.00, 'F', '2026-10-19', '2026-10-21', 'CS05', 'OS26-00000021', '1313131313', 6, NULL),
+    (1, 1900000.00, 'E', '2026-09-15', '2026-09-17', 'CS05', 'OS26-00000019', '1313131313', 5.50, '{"sintomas": ["el embrague patina"], "hallazgos": "Disco de embrague al limite de desgaste"}'),
+    (2, 85000.00, 'E', '2026-09-15', '2026-09-15', 'CS03', 'OS26-00000019', '1414141414', 1, NULL),
+    (1, 750000.00, 'E', '2026-10-06', '2026-10-07', 'CS06', 'OS26-00000020', '1414141414', 4, NULL),
+    (2, 220000.00, 'E', '2026-10-06', '2026-10-07', 'CS02', 'OS26-00000020', '1414141414', 2, NULL),
+    (3, 150000.00, 'E', '2026-10-06', '2026-10-06', 'CS01', 'OS26-00000020', '1313131313', 1.50, NULL),
+    (1, 1900000.00, 'E', '2026-10-19', '2026-10-21', 'CS05', 'OS26-00000021', '1313131313', 6, NULL),
     (1, 750000.00, 'E', '2026-11-04', NULL, 'CS06', 'OS26-00000022', '1414141414', NULL, NULL);
 
--- Las ordenes se cierran despues de tener sus detalles (para saltar las restricciones)
-UPDATE SERVICIOS SET estado = 'F', fecha_fin = '2026-09-15' WHERE numero = 'OS26-00000002';
-UPDATE SERVICIOS SET estado = 'F', fecha_fin = '2026-10-06' WHERE numero = 'OS26-00000003';
-UPDATE SERVICIOS SET estado = 'F', fecha_fin = '2026-09-08' WHERE numero = 'OS26-00000005';
-UPDATE SERVICIOS SET estado = 'F', fecha_fin = '2026-09-24' WHERE numero = 'OS26-00000006';
-UPDATE SERVICIOS SET estado = 'F', fecha_fin = '2026-10-07' WHERE numero = 'OS26-00000007';
-UPDATE SERVICIOS SET estado = 'F', fecha_fin = '2026-10-14' WHERE numero = 'OS26-00000008';
-UPDATE SERVICIOS SET estado = 'F', fecha_fin = '2026-10-24' WHERE numero = 'OS26-00000009';
-UPDATE SERVICIOS SET estado = 'F', fecha_fin = '2026-10-29' WHERE numero = 'OS26-00000010';
-UPDATE SERVICIOS SET estado = 'F', fecha_fin = '2026-11-06' WHERE numero = 'OS26-00000011';
-UPDATE SERVICIOS SET estado = 'C', fecha_fin = '2026-11-10' WHERE numero = 'OS26-00000012';
-UPDATE SERVICIOS SET estado = 'F', fecha_fin = '2026-09-12' WHERE numero = 'OS26-00000013';
-UPDATE SERVICIOS SET estado = 'F', fecha_fin = '2026-09-25' WHERE numero = 'OS26-00000014';
-UPDATE SERVICIOS SET estado = 'F', fecha_fin = '2026-10-15' WHERE numero = 'OS26-00000015';
-UPDATE SERVICIOS SET estado = 'F', fecha_fin = '2026-10-23' WHERE numero = 'OS26-00000016';
-UPDATE SERVICIOS SET estado = 'F', fecha_fin = '2026-10-31' WHERE numero = 'OS26-00000017';
-UPDATE SERVICIOS SET estado = 'F', fecha_fin = '2026-09-17' WHERE numero = 'OS26-00000019';
-UPDATE SERVICIOS SET estado = 'F', fecha_fin = '2026-10-07' WHERE numero = 'OS26-00000020';
-UPDATE SERVICIOS SET estado = 'F', fecha_fin = '2026-10-21' WHERE numero = 'OS26-00000021';
-
-INSERT INTO CONSUMOS (cantidad, fecha_uso, precio, repuesto, servicio, item) VALUES
-    (1, '2026-11-03', 25000.00, 'R001', 'OS26-00000001', 1),
-    (2, '2026-09-14', 60000.00, 'R002', 'OS26-00000002', 1),
-    (2, '2026-10-05', 62000.00, 'R002', 'OS26-00000003', 1),
-    (1, '2026-09-04', 780000.00, 'R003', 'OS26-00000005', 1),
-    (2, '2026-09-04', 75000.00, 'R005', 'OS26-00000005', 2),
-    (1, '2026-09-23', 640000.00, 'R004', 'OS26-00000006', 1),
-    (1, '2026-09-22', 25000.00, 'R001', 'OS26-00000006', 2),
-    (1, '2026-09-22', 75000.00, 'R005', 'OS26-00000006', 2),
-    (1, '2026-10-03', 780000.00, 'R003', 'OS26-00000007', 1),
-    (2, '2026-10-03', 60000.00, 'R002', 'OS26-00000007', 2),
-    (1, '2026-10-03', 32000.00, 'R006', 'OS26-00000007', 2),
-    (2, '2026-10-14', 75000.00, 'R005', 'OS26-00000008', 1),
-    (1, '2026-10-14', 25000.00, 'R001', 'OS26-00000008', 2),
-    (1, '2026-10-21', 780000.00, 'R003', 'OS26-00000009', 1),
-    (1, '2026-10-28', 640000.00, 'R004', 'OS26-00000010', 1),
-    (2, '2026-11-05', 60000.00, 'R002', 'OS26-00000011', 1),
-    (2, '2026-11-06', 75000.00, 'R005', 'OS26-00000011', 2),
-    (1, '2026-09-09', 790000.00, 'R003', 'OS26-00000013', 1),
-    (2, '2026-09-08', 62000.00, 'R002', 'OS26-00000013', 2),
-    (2, '2026-09-25', 76000.00, 'R005', 'OS26-00000014', 1),
-    (1, '2026-09-25', 26000.00, 'R001', 'OS26-00000014', 2),
-    (1, '2026-10-10', 790000.00, 'R003', 'OS26-00000015', 1),
-    (2, '2026-10-10', 76000.00, 'R005', 'OS26-00000015', 1),
-    (2, '2026-10-22', 62000.00, 'R002', 'OS26-00000016', 1),
-    (1, '2026-10-22', 33000.00, 'R006', 'OS26-00000016', 1),
-    (1, '2026-10-29', 790000.00, 'R003', 'OS26-00000017', 1),
-    (1, '2026-09-16', 630000.00, 'R004', 'OS26-00000019', 1),
-    (2, '2026-10-06', 74000.00, 'R005', 'OS26-00000020', 1),
-    (2, '2026-10-07', 61000.00, 'R002', 'OS26-00000020', 2),
-    (1, '2026-10-06', 24000.00, 'R001', 'OS26-00000020', 3),
-    (1, '2026-10-20', 630000.00, 'R004', 'OS26-00000021', 1);
-
-INSERT INTO GARANTIAS (numero, fecha_inicio, fecha_fin, condiciones, estado, servicio, item) VALUES
-    ('G01', '2026-09-15', '2027-03-15', 'Cubre desgaste prematuro de pastillas durante 6 meses', 'V', 'OS26-00000002', 1),
-    ('G02', '2026-10-06', '2027-01-06', 'Cubre ruidos en el sistema de frenos durante 3 meses', 'V', 'OS26-00000003', 1),
-    ('G03', '2026-09-08', '2027-09-08', 'Cubre fallas del ajuste de motor durante 12 meses o 20000 km', 'V', 'OS26-00000005', 1),
-    ('G05', '2026-09-24', '2027-03-24', 'Cubre el kit de embrague instalado durante 6 meses', 'R', 'OS26-00000006', 1),
-    ('G06', '2026-09-12', '2027-09-12', 'Cubre fallas del ajuste de motor durante 12 meses', 'V', 'OS26-00000013', 1),
-    ('G07', '2026-09-25', '2026-10-25', 'Cubre fugas del filtro de aceite durante 1 mes', 'X', 'OS26-00000014', 2),
-    ('G08', '2026-09-17', '2027-03-17', 'Cubre el kit de embrague instalado durante 6 meses', 'A', 'OS26-00000019', 1);
-
-INSERT INTO TRASLADOS (numero, cantidad, fecha, detalle, sede_llega, sede_sale, repuesto) VALUES
-    ('TR01', 5, '2026-09-03', 'Reposicion de filtros', 'S02', 'S01', 'R001'),
-    ('TR02', 2, '2026-10-25', 'Pastillas para la Sede Norte', 'S01', 'S02', 'R002'),
-    ('TR03', 3, '2026-10-01', 'Filtros para la nueva sede', 'S03', 'S01', 'R001'),
-    ('TR04', 3, '2026-10-10', 'Aceite para la nueva sede', 'S03', 'S01', 'R005'),
-    ('TR05', 1, '2026-10-25', NULL, 'S02', 'S03', 'R004');
 
 INSERT INTO PROVEEDORES (nit, correo, numero_contacto, representante, nombre) VALUES
     ('900123456', 'ventas@repuestos.com', '6015550000', 'Carlos Ruiz', 'Repuestos SAS'),
@@ -271,6 +209,8 @@ INSERT INTO COMPRAS (numero, fecha, sede, proveedor) VALUES
 SELECT setval('SQ_COMPRAS_numero',
                 (SELECT COALESCE(MAX(SUBSTRING(numero FROM 2)::INTEGER), 0) + 1 FROM COMPRAS), false);
 
+-- Las compras historicas se cargan sin la regla de disponibilidad en otras sedes
+ALTER TABLE DETALLE_COMPRAS DISABLE TRIGGER tg_3_DETALLE_COMPRAS_bi;
 INSERT INTO DETALLE_COMPRAS (cantidad, precio_unidad, compra, repuesto) VALUES
     (30, 20000.00, 'C01', 'R001'),
     (10, 45000.00, 'C02', 'R002'),
@@ -288,6 +228,114 @@ INSERT INTO DETALLE_COMPRAS (cantidad, precio_unidad, compra, repuesto) VALUES
     (5, 25000.00, 'C08', 'R006'),
     (4, 25000.00, 'C09', 'R006'),
     (10, 20000.00, 'C09', 'R001');
+ALTER TABLE DETALLE_COMPRAS ENABLE TRIGGER tg_3_DETALLE_COMPRAS_bi;
+
+-- Los traslados entran pendientes (valor por omision de estado) y luego se reciben con su fecha de recibido
+INSERT INTO TRASLADOS (numero, cantidad, fecha_solicitud, detalle, sede_llega, sede_sale, repuesto) VALUES
+    ('TR00000001', 5, '2026-09-03', 'Reposicion de filtros', 'S02', 'S01', 'R001'),
+    ('TR00000002', 2, '2026-10-25', 'Pastillas para la Sede Norte', 'S01', 'S02', 'R002'),
+    ('TR00000003', 3, '2026-10-01', 'Filtros para la nueva sede', 'S03', 'S01', 'R001'),
+    ('TR00000004', 3, '2026-10-10', 'Aceite para la nueva sede', 'S03', 'S01', 'R005'),
+    ('TR00000005', 1, '2026-10-25', NULL, 'S02', 'S03', 'R004');
+
+UPDATE TRASLADOS SET estado = 'R', fecha_recibido = '2026-09-04' WHERE numero = 'TR00000001';
+UPDATE TRASLADOS SET estado = 'R', fecha_recibido = '2026-10-27' WHERE numero = 'TR00000002';
+UPDATE TRASLADOS SET estado = 'R', fecha_recibido = '2026-10-02' WHERE numero = 'TR00000003';
+UPDATE TRASLADOS SET estado = 'R', fecha_recibido = '2026-10-11' WHERE numero = 'TR00000004';
+UPDATE TRASLADOS SET estado = 'R', fecha_recibido = '2026-10-26' WHERE numero = 'TR00000005';
+
+-- Los consumos van despues de las compras y los traslados, con los detalles aun en proceso (NULL: precio de venta)
+INSERT INTO CONSUMOS (cantidad, fecha_uso, precio_unidad, repuesto, servicio, item) VALUES
+    (1, '2026-11-03', NULL, 'R001', 'OS26-00000001', 1),
+    (2, '2026-09-14', NULL, 'R002', 'OS26-00000002', 1),
+    (2, '2026-10-05', 62000.00, 'R002', 'OS26-00000003', 1),
+    (1, '2026-09-04', NULL, 'R003', 'OS26-00000005', 1),
+    (2, '2026-09-04', NULL, 'R005', 'OS26-00000005', 2),
+    (1, '2026-09-23', NULL, 'R004', 'OS26-00000006', 1),
+    (1, '2026-09-22', NULL, 'R001', 'OS26-00000006', 2),
+    (1, '2026-09-22', NULL, 'R005', 'OS26-00000006', 2),
+    (1, '2026-10-03', NULL, 'R003', 'OS26-00000007', 1),
+    (2, '2026-10-03', NULL, 'R002', 'OS26-00000007', 2),
+    (1, '2026-10-03', NULL, 'R006', 'OS26-00000007', 2),
+    (2, '2026-10-14', NULL, 'R005', 'OS26-00000008', 1),
+    (1, '2026-10-14', NULL, 'R001', 'OS26-00000008', 2),
+    (1, '2026-10-21', NULL, 'R003', 'OS26-00000009', 1),
+    (1, '2026-10-28', NULL, 'R004', 'OS26-00000010', 1),
+    (2, '2026-11-05', NULL, 'R002', 'OS26-00000011', 1),
+    (2, '2026-11-06', NULL, 'R005', 'OS26-00000011', 2),
+    (1, '2026-09-09', 790000.00, 'R003', 'OS26-00000013', 1),
+    (2, '2026-09-08', 62000.00, 'R002', 'OS26-00000013', 2),
+    (2, '2026-09-25', 76000.00, 'R005', 'OS26-00000014', 1),
+    (1, '2026-09-25', 26000.00, 'R001', 'OS26-00000014', 2),
+    (1, '2026-10-10', 790000.00, 'R003', 'OS26-00000015', 1),
+    (2, '2026-10-10', 76000.00, 'R005', 'OS26-00000015', 1),
+    (2, '2026-10-22', 62000.00, 'R002', 'OS26-00000016', 1),
+    (1, '2026-10-22', 33000.00, 'R006', 'OS26-00000016', 1),
+    (1, '2026-10-29', 790000.00, 'R003', 'OS26-00000017', 1),
+    (1, '2026-09-16', 630000.00, 'R004', 'OS26-00000019', 1),
+    (2, '2026-10-06', 74000.00, 'R005', 'OS26-00000020', 1),
+    (2, '2026-10-07', 61000.00, 'R002', 'OS26-00000020', 2),
+    (1, '2026-10-06', 24000.00, 'R001', 'OS26-00000020', 3),
+    (1, '2026-10-20', 630000.00, 'R004', 'OS26-00000021', 1);
+
+-- Los detalles se finalizan despues de sus consumos sus garantias se cargan abajo
+ALTER TABLE DETALLE_ORDENES DISABLE TRIGGER tg_1_DETALLE_ORDENES_au;
+UPDATE DETALLE_ORDENES SET estado = 'F' WHERE fecha_fin IS NOT NULL;
+ALTER TABLE DETALLE_ORDENES ENABLE TRIGGER tg_1_DETALLE_ORDENES_au;
+
+-- Las ordenes se cierran despues de tener sus detalles (para saltar las restricciones)
+UPDATE SERVICIOS SET estado = 'F', fecha_fin = '2026-09-15' WHERE numero = 'OS26-00000002';
+UPDATE SERVICIOS SET estado = 'F', fecha_fin = '2026-10-06' WHERE numero = 'OS26-00000003';
+UPDATE SERVICIOS SET estado = 'F', fecha_fin = '2026-09-08' WHERE numero = 'OS26-00000005';
+UPDATE SERVICIOS SET estado = 'F', fecha_fin = '2026-09-24' WHERE numero = 'OS26-00000006';
+UPDATE SERVICIOS SET estado = 'F', fecha_fin = '2026-10-07' WHERE numero = 'OS26-00000007';
+UPDATE SERVICIOS SET estado = 'F', fecha_fin = '2026-10-14' WHERE numero = 'OS26-00000008';
+UPDATE SERVICIOS SET estado = 'F', fecha_fin = '2026-10-24' WHERE numero = 'OS26-00000009';
+UPDATE SERVICIOS SET estado = 'F', fecha_fin = '2026-10-29' WHERE numero = 'OS26-00000010';
+UPDATE SERVICIOS SET estado = 'F', fecha_fin = '2026-11-06' WHERE numero = 'OS26-00000011';
+UPDATE SERVICIOS SET estado = 'C', fecha_fin = '2026-11-10' WHERE numero = 'OS26-00000012';
+UPDATE SERVICIOS SET estado = 'F', fecha_fin = '2026-09-12' WHERE numero = 'OS26-00000013';
+UPDATE SERVICIOS SET estado = 'F', fecha_fin = '2026-09-25' WHERE numero = 'OS26-00000014';
+UPDATE SERVICIOS SET estado = 'F', fecha_fin = '2026-10-15' WHERE numero = 'OS26-00000015';
+UPDATE SERVICIOS SET estado = 'F', fecha_fin = '2026-10-23' WHERE numero = 'OS26-00000016';
+UPDATE SERVICIOS SET estado = 'F', fecha_fin = '2026-10-31' WHERE numero = 'OS26-00000017';
+UPDATE SERVICIOS SET estado = 'F', fecha_fin = '2026-09-17' WHERE numero = 'OS26-00000019';
+UPDATE SERVICIOS SET estado = 'F', fecha_fin = '2026-10-07' WHERE numero = 'OS26-00000020';
+UPDATE SERVICIOS SET estado = 'F', fecha_fin = '2026-10-21' WHERE numero = 'OS26-00000021';
+
+-- Repuestos que requiere cada servicio del catalogo (despues de cerrar las ordenes historicas)
+INSERT INTO REQUERIMIENTOS (cantidad, catalogo_servicio, repuesto) VALUES
+    (1, 'CS01', 'R001'),
+    (1, 'CS01', 'R005'),
+    (1, 'CS02', 'R002'),
+    (1, 'CS02', 'R006'),
+    (1, 'CS04', 'R003'),
+    (2, 'CS04', 'R005'),
+    (1, 'CS05', 'R004'),
+    (1, 'CS06', 'R001'),
+    (2, 'CS06', 'R005'),
+    (1, 'CS06', 'R006');
+
+INSERT INTO GARANTIAS (numero, fecha_inicio, fecha_fin, condiciones, estado, servicio, item, km_inicio) VALUES
+    ('G01', '2026-09-15', '2027-03-15', '{"descripcion": "Cubre desgaste prematuro de pastillas durante 6 meses", "cobertura": {"meses": 6, "km": null}, "piezas": ["R002"], "exclusiones": ["discos rayados", "uso en competencia"]}', 'V', 'OS26-00000002', 1, 82000),
+    ('G02', '2026-10-06', '2027-01-06', '{"descripcion": "Cubre ruidos en el sistema de frenos durante 3 meses", "cobertura": {"meses": 3, "km": null}, "piezas": ["R002"], "exclusiones": ["discos rayados", "uso en competencia"]}', 'V', 'OS26-00000003', 1, 15000),
+    ('G03', '2026-09-08', '2027-09-08', '{"descripcion": "Cubre fallas del ajuste de motor durante 12 meses o 20000 km", "cobertura": {"meses": 12, "km": 20000}, "piezas": ["R003"], "exclusiones": ["sobrecalentamiento por falta de refrigerante", "combustible adulterado"]}', 'V', 'OS26-00000005', 1, 98000),
+    ('G05', '2026-09-24', '2027-03-24', '{"descripcion": "Cubre el kit de embrague instalado durante 6 meses", "cobertura": {"meses": 6, "km": null}, "piezas": ["R004"], "exclusiones": ["mal uso del embrague"]}', 'R', 'OS26-00000006', 1, 37000),
+    ('G06', '2026-09-12', '2027-09-12', '{"descripcion": "Cubre fallas del ajuste de motor durante 12 meses", "cobertura": {"meses": 12, "km": null}, "piezas": ["R003"], "exclusiones": ["sobrecalentamiento por falta de refrigerante", "combustible adulterado"]}', 'V', 'OS26-00000013', 1, 15000),
+    ('G07', '2026-09-25', '2026-10-25', '{"descripcion": "Cubre fugas del filtro de aceite durante 1 mes", "cobertura": {"meses": 1, "km": null}, "piezas": ["R001"], "exclusiones": ["aceite distinto al recomendado"]}', 'X', 'OS26-00000014', 2, 54000),
+    ('G08', '2026-09-17', '2027-03-17', '{"descripcion": "Cubre el kit de embrague instalado durante 6 meses", "cobertura": {"meses": 6, "km": null}, "piezas": ["R004"], "exclusiones": ["mal uso del embrague"]}', 'A', 'OS26-00000019', 1, 76000);
+SELECT setval('SQ_GARANTIAS_numero',
+                (SELECT COALESCE(MAX(SUBSTRING(numero FROM 2)::INTEGER), 0) + 1 FROM GARANTIAS), false);
+
+-- Un traslado que sigue pendiente y uno que se cancelo
+INSERT INTO TRASLADOS (numero, cantidad, fecha_solicitud, detalle, sede_llega, sede_sale, repuesto) VALUES
+    ('TR00000006', 4, '2026-11-25', 'Filtros para ordenes de la Sede Sur', 'S02', 'S01', 'R001'),
+    ('TR00000007', 2, '2026-11-15', 'Aceite para la Sede Centro', 'S03', 'S02', 'R005');
+
+UPDATE TRASLADOS SET estado = 'C' WHERE numero = 'TR00000007';
+
+SELECT setval('SQ_TRASLADOS_numero',
+                (SELECT COALESCE(MAX(SUBSTRING(numero FROM 3)::INTEGER), 0) + 1 FROM TRASLADOS), false);
 
 INSERT INTO MOVIMIENTOS (numero, fecha, valor, descripcion, estado) VALUES
     ('M01', '2026-09-15', 340000.00, 'Cobro orden de servicio DEF456', 'P'),
@@ -316,6 +364,8 @@ INSERT INTO MOVIMIENTOS (numero, fecha, valor, descripcion, estado) VALUES
     ('M24', '2026-10-31', 4390000.00, 'Cobro orden de servicio MNO654', 'P'),
     ('M25', '2026-11-06', 1240000.00, 'Cobro orden de servicio VWX135', 'P');
 
+SELECT setval('SQ_MOVIMIENTOS_numero',
+                (SELECT COALESCE(MAX(SUBSTRING(numero FROM 2)::INTEGER), 0) + 1 FROM MOVIMIENTOS), false);
 INSERT INTO COBROS (movimiento, medio_pago, fecha_expedido, orden) VALUES
     ('M01', 'T', '2026-09-15', 'OS26-00000002'),
     ('M03', 'E', '2026-10-06', 'OS26-00000003'),

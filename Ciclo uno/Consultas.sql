@@ -204,10 +204,10 @@ ORDER BY g.fecha_inicio DESC;
 SELECT  s.numero,
         s.fecha_inicio,
         jsonb_agg(jsonb_build_object('item', d.item,
-                                     'servicio', cs.nombre,
-                                     'hallazgos', d.diagnostico ->> 'hallazgos',
-                                     'sintomas', d.diagnostico -> 'sintomas')
-                  ORDER BY d.item) AS diagnosticos
+                                    'servicio', cs.nombre,
+                                    'hallazgos', d.diagnostico ->> 'hallazgos',
+                                    'sintomas', d.diagnostico -> 'sintomas')
+                ORDER BY d.item) AS diagnosticos
 FROM SERVICIOS s
 JOIN DETALLE_ORDENES d ON d.servicio = s.numero
 JOIN CATALOGO_SERVICIOS cs ON cs.codigo = d.catalogo_servicio

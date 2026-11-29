@@ -57,10 +57,11 @@ CREATE TABLE GARANTIAS(
     numero VARCHAR(10) NOT NULL,
     fecha_inicio DATE NOT NULL,
     fecha_fin DATE NOT NULL,
-    condiciones VARCHAR(200) NOT NULL,
+    condiciones JSONB NOT NULL,
     estado T_ESTADO_GARANTIA NOT NULL, 
     servicio T_NUMERO_ORDEN NOT NULL,
-    item INTEGER NOT NULL
+    item INTEGER NOT NULL,
+    km_inicio INTEGER NOT NULL
 );
 
 CREATE TABLE SERVICIOS(
@@ -77,7 +78,8 @@ CREATE TABLE CATALOGO_SERVICIOS(
     nombre VARCHAR(50) NOT NULL,
     descripcion VARCHAR(200) NOT NULL,
     precio_base T_MONEDA NOT NULL,
-    tiempo_medio NUMERIC NOT NULL
+    tiempo_medio NUMERIC NOT NULL,
+    garantia JSONB
 );
 
 CREATE TABLE OFERTAS_SERVICIOS(
@@ -96,14 +98,17 @@ CREATE TABLE SEDES(
 
 CREATE TABLE REPUESTOS(
     serie VARCHAR(20) NOT NULL,
-    tipo VARCHAR(30) NOT NULL, 
-    nombre VARCHAR(50) NOT NULL
+    tipo VARCHAR(30) NOT NULL,
+    nombre VARCHAR(50) NOT NULL,
+    precio_venta T_MONEDA NOT NULL
 );
 
 CREATE TABLE TRASLADOS(
     numero VARCHAR(10) NOT NULL,
     cantidad INTEGER NOT NULL,
-    fecha DATE NOT NULL,
+    fecha_solicitud DATE NOT NULL,
+    estado T_ESTADO_TRASLADO NOT NULL,
+    fecha_recibido DATE,
     detalle VARCHAR(200),
     sede_llega VARCHAR(5) NOT NULL,
     sede_sale VARCHAR(5) NOT NULL,
@@ -113,7 +118,7 @@ CREATE TABLE TRASLADOS(
 CREATE TABLE CONSUMOS(
     cantidad INTEGER NOT NULL,
     fecha_uso DATE NOT NULL,
-    precio T_MONEDA NOT NULL,
+    precio_unidad T_MONEDA NOT NULL,
     repuesto VARCHAR(20) NOT NULL, 
     servicio T_NUMERO_ORDEN NOT NULL,
     item INTEGER NOT NULL
@@ -144,6 +149,13 @@ CREATE TABLE DETALLE_COMPRAS(
     cantidad INTEGER NOT NULL,
     precio_unidad T_MONEDA NOT NULL,
     compra VARCHAR(10) NOT NULL,
+    repuesto VARCHAR(20) NOT NULL,
+    justificacion VARCHAR(200)
+);
+
+CREATE TABLE REQUERIMIENTOS(
+    cantidad INTEGER NOT NULL,
+    catalogo_servicio VARCHAR(10) NOT NULL,
     repuesto VARCHAR(20) NOT NULL
 );
 

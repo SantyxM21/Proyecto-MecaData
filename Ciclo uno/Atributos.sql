@@ -17,6 +17,33 @@ ALTER TABLE CATALOGO_SERVICIOS ADD CONSTRAINT CK_CATALOGO_SERVICIOS_PRECIO_BASE
 ALTER TABLE CATALOGO_SERVICIOS ADD CONSTRAINT CK_CATALOGO_SERVICIOS_TIEMPO_MEDIO
     CHECK (tiempo_medio > 0);
 
+--Estructura de la garantia: objeto con descripcion (texto no vacio), cobertura
+--(objeto con meses [numero mayor que 0] y km [nulo o numero mayor que 0])
+--y exclusiones (arreglo de textos). No se admiten otras llaves en ningun nivel.
+--En un CHECK no hay subconsultas: cada elemento de un arreglo o llave se revisa con jsonpath
+--(jsonb_path_exists con silent = true para que no falle si el JSON no es un objeto).
+--COALESCE(..., FALSE): si una parte da NULL (llave ausente) el CHECK daria NULL y pasaria.
+ALTER TABLE CATALOGO_SERVICIOS ADD CONSTRAINT CK_CATALOGO_SERVICIOS_GARANTIA
+    CHECK (garantia IS NULL OR COALESCE(
+        jsonb_typeof(garantia) = 'object'
+        AND garantia ?& ARRAY['descripcion', 'cobertura', 'exclusiones']
+        AND jsonb_path_exists(garantia,
+            '$.descripcion ? (@.type() == "string" && @ != "")', '{}', true)
+        AND jsonb_typeof(garantia -> 'cobertura') = 'object'
+        AND (garantia -> 'cobertura') ?& ARRAY['meses', 'km']
+        AND jsonb_path_exists(garantia,
+            '$.cobertura.meses ? (@.type() == "number" && @ > 0)', '{}', true)
+        AND jsonb_path_exists(garantia,
+            '$.cobertura.km ? (@ == null || (@.type() == "number" && @ > 0))', '{}', true)
+        AND jsonb_typeof(garantia -> 'exclusiones') = 'array'
+        AND NOT jsonb_path_exists(garantia,
+            '$.exclusiones[*] ? (@.type() != "string")', '{}', true)
+        AND NOT jsonb_path_exists(garantia,
+            '$.keyvalue() ? (@.key != "descripcion" && @.key != "cobertura" && @.key != "exclusiones")', '{}', true)
+        AND NOT jsonb_path_exists(garantia,
+            '$.cobertura.keyvalue() ? (@.key != "meses" && @.key != "km")', '{}', true)
+    , FALSE));
+
 ALTER TABLE OFERTAS_SERVICIOS ADD CONSTRAINT CK_OFERTAS_SERVICIOS_PRECIO_LOCAL
     CHECK (precio_local > 0);
 
@@ -54,5 +81,47 @@ ALTER TABLE TRASLADOS ADD CONSTRAINT CK_TRASLADOS_CANTIDAD
 ALTER TABLE CONSUMOS ADD CONSTRAINT CK_CONSUMOS_CANTIDAD
     CHECK (cantidad > 0);
 
+ALTER TABLE REPUESTOS ADD CONSTRAINT CK_REPUESTOS_PRECIO_VENTA
+    CHECK (precio_venta > 0);
+
 ALTER TABLE DETALLE_COMPRAS ADD CONSTRAINT CK_DETALLE_COMPRAS_CANTIDAD
     CHECK (cantidad > 0);
+
+ALTER TABLE DETALLE_COMPRAS ADD CONSTRAINT CK_DETALLE_COMPRAS_JUSTIFICACION
+    CHECK (justificacion IS NULL OR TRIM(justificacion) <> '');
+
+ALTER TABLE REQUERIMIENTOS ADD CONSTRAINT CK_REQUERIMIENTOS_CANTIDAD
+    CHECK (cantidad > 0);
+
+ALTER TABLE GARANTIAS ADD CONSTRAINT CK_GARANTIAS_KM_INICIO 
+    CHECK (km_inicio >= 0);
+
+--Estructura de las condiciones: objeto con descripcion (texto no vacio), cobertura
+--(objeto con meses [numero mayor que 0] y km [nulo o numero mayor que 0]), piezas
+--(arreglo de textos) y exclusiones (arreglo de textos). No se admiten otras llaves en ningun nivel.
+--En un CHECK no hay subconsultas: cada elemento de un arreglo o llave se revisa con jsonpath
+--(jsonb_path_exists con silent = true para que no falle si el JSON no es un objeto).
+--COALESCE(..., FALSE): si una parte da NULL (llave ausente) el CHECK daria NULL y pasaria.
+ALTER TABLE GARANTIAS ADD CONSTRAINT CK_GARANTIAS_CONDICIONES
+    CHECK (COALESCE(
+        jsonb_typeof(condiciones) = 'object'
+        AND condiciones ?& ARRAY['descripcion', 'cobertura', 'piezas', 'exclusiones']
+        AND jsonb_path_exists(condiciones,
+            '$.descripcion ? (@.type() == "string" && @ != "")', '{}', true)
+        AND jsonb_typeof(condiciones -> 'cobertura') = 'object'
+        AND (condiciones -> 'cobertura') ?& ARRAY['meses', 'km']
+        AND jsonb_path_exists(condiciones,
+            '$.cobertura.meses ? (@.type() == "number" && @ > 0)', '{}', true)
+        AND jsonb_path_exists(condiciones,
+            '$.cobertura.km ? (@ == null || (@.type() == "number" && @ > 0))', '{}', true)
+        AND jsonb_typeof(condiciones -> 'piezas') = 'array'
+        AND NOT jsonb_path_exists(condiciones,
+            '$.piezas[*] ? (@.type() != "string")', '{}', true)
+        AND jsonb_typeof(condiciones -> 'exclusiones') = 'array'
+        AND NOT jsonb_path_exists(condiciones,
+            '$.exclusiones[*] ? (@.type() != "string")', '{}', true)
+        AND NOT jsonb_path_exists(condiciones,
+            '$.keyvalue() ? (@.key != "descripcion" && @.key != "cobertura" && @.key != "piezas" && @.key != "exclusiones")', '{}', true)
+        AND NOT jsonb_path_exists(condiciones,
+            '$.cobertura.keyvalue() ? (@.key != "meses" && @.key != "km")', '{}', true)
+    , FALSE));
