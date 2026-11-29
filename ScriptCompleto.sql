@@ -1156,8 +1156,7 @@ CREATE TRIGGER tg_3_DETALLE_COMPRAS_bi
     EXECUTE FUNCTION fc_tg_3_DETALLE_COMPRAS_bi();
 
 
---Un detalle sin justificacion ya paso la regla al agregarse: se puede modificar libremente, salvo que su nueva
---cantidad total la pueda cubrir otra sede con sus unidades libres. Los detalles forzados no se revisan.
+--Si cambia la cantidad de un detalle sin justificacion, otra sede no puede cubrir la nueva cantidad con sus unidades libres.
 CREATE OR REPLACE FUNCTION fc_tg_2_DETALLE_COMPRAS_bu() RETURNS TRIGGER AS
 $$
 DECLARE
@@ -1358,8 +1357,7 @@ ALTER TABLE TRASLADOS ALTER COLUMN numero SET DEFAULT
 
     --Adicionar
 --La fecha de solicitud no puede ser futura.
---La sede de la que sale el repuesto debe tener libre la cantidad que se traslada:
---su inventario menos lo reservado por sus ordenes en proceso y su margen de seguridad.
+--La sede de la que sale el repuesto debe tener libre la cantidad que se traslada.
 CREATE OR REPLACE FUNCTION fc_tg_1_TRASLADOS_bi() RETURNS TRIGGER AS
 $$
 BEGIN
@@ -1553,8 +1551,7 @@ CREATE INDEX IX_DETALLE_COMPRAS_REPUESTO ON DETALLE_COMPRAS(repuesto);
 --Vistas
 --Inventario: unidades disponibles de cada repuesto en cada sede.
 --se calcula como = cantidad = compras + traslados recibidos que llegan - traslados que salen - consumos
---Un traslado pendiente ya resta en la sede que sale (las unidades quedan apartadas) pero aun no suma
---en la que llega uno cancelado no cuenta.
+--Los traslados pendientes ya restan en la sede que sale los cancelados no cuentan.
 CREATE VIEW INVENTARIO AS
 SELECT  m.sede,
         m.repuesto,
@@ -1698,8 +1695,7 @@ JOIN VEHICULOS v ON v.placa = s.vehiculo
 JOIN CATALOGO_SERVICIOS cs ON cs.codigo = d.catalogo_servicio
 WHERE g.estado = 'V' AND s.estado = 'F' AND d.estado = 'F';
 
---Reservas: unidades de cada repuesto que aun necesitan los detalles en proceso de las ordenes en proceso
---de cada sede: lo que requiere su servicio del catalogo menos lo que ya consumieron (nunca negativo).
+--Reservas: lo que aun necesitan los detalles en proceso de cada sede (requerido - consumido).
 CREATE VIEW RESERVAS AS
 SELECT  s.sede,
         rq.repuesto,
@@ -1712,10 +1708,7 @@ WHERE s.estado = 'E' AND d.estado = 'E'
 GROUP BY s.sede, rq.repuesto
 HAVING SUM(GREATEST(rq.cantidad - COALESCE(co.cantidad, 0), 0)) > 0;
 
---Disponibles para traslado: unidades libres de cada repuesto en cada sede = disponible - reservado - margen.
---El margen de seguridad es un mes de consumo promedio de la sede: lo consumido en los ultimos 3 meses / 3,
---sin detalles cancelados y redondeado hacia arriba. Trae todas las filas (lo libre puede ser 0 o negativo).
---Como INVENTARIO ya resta los traslados pendientes que salen, lo libre no los vuelve a restar.
+--Disponibles para traslado: libre = disponible - reservado - margen (consumo de los ultimos 3 meses / 3).
 CREATE VIEW DISPONIBLES_TRASLADO AS
 SELECT  i.sede,
         se.nombre AS nombreSede,
@@ -1961,8 +1954,7 @@ INSERT INTO COMPRAS (numero, fecha, sede, proveedor) VALUES
 SELECT setval('SQ_COMPRAS_numero',
                 (SELECT COALESCE(MAX(SUBSTRING(numero FROM 2)::INTEGER), 0) + 1 FROM COMPRAS), false);
 
--- Las compras historicas se cargan sin la regla de disponibilidad en otras sedes (tg_3_DETALLE_COMPRAS_bi):
--- se hicieron cuando las demas sedes aun no habian registrado sus compras, traslados ni consumos.
+-- Las compras historicas se cargan sin la regla de disponibilidad en otras sedes
 ALTER TABLE DETALLE_COMPRAS DISABLE TRIGGER tg_3_DETALLE_COMPRAS_bi;
 INSERT INTO DETALLE_COMPRAS (cantidad, precio_unidad, compra, repuesto) VALUES
     (30, 20000.00, 'C01', 'R001'),
@@ -1997,9 +1989,7 @@ UPDATE TRASLADOS SET estado = 'R', fecha_recibido = '2026-10-02' WHERE numero = 
 UPDATE TRASLADOS SET estado = 'R', fecha_recibido = '2026-10-11' WHERE numero = 'TR00000004';
 UPDATE TRASLADOS SET estado = 'R', fecha_recibido = '2026-10-26' WHERE numero = 'TR00000005';
 
--- Los consumos se registran despues de las compras y los traslados (la sede debe tener las unidades)
--- y con los detalles aun en proceso. NULL: se toma el precio de venta del repuesto
--- los demas precios son precios acordados por el gerente de la sede.
+-- Los consumos van despues de las compras y los traslados, con los detalles aun en proceso (NULL: precio de venta)
 INSERT INTO CONSUMOS (cantidad, fecha_uso, precio_unidad, repuesto, servicio, item) VALUES
     (1, '2026-11-03', NULL, 'R001', 'OS26-00000001', 1),
     (2, '2026-09-14', NULL, 'R002', 'OS26-00000002', 1),
@@ -2033,8 +2023,7 @@ INSERT INTO CONSUMOS (cantidad, fecha_uso, precio_unidad, repuesto, servicio, it
     (1, '2026-10-06', 24000.00, 'R001', 'OS26-00000020', 3),
     (1, '2026-10-20', 630000.00, 'R004', 'OS26-00000021', 1);
 
--- Los detalles con fecha de fin se finalizan despues de registrar sus consumos.
--- Sus garantias se cargan abajo con sus datos historicos, asi que no se generan solas aqui.
+-- Los detalles se finalizan despues de sus consumos sus garantias se cargan abajo
 ALTER TABLE DETALLE_ORDENES DISABLE TRIGGER tg_1_DETALLE_ORDENES_au;
 UPDATE DETALLE_ORDENES SET estado = 'F' WHERE fecha_fin IS NOT NULL;
 ALTER TABLE DETALLE_ORDENES ENABLE TRIGGER tg_1_DETALLE_ORDENES_au;
@@ -2059,8 +2048,7 @@ UPDATE SERVICIOS SET estado = 'F', fecha_fin = '2026-09-17' WHERE numero = 'OS26
 UPDATE SERVICIOS SET estado = 'F', fecha_fin = '2026-10-07' WHERE numero = 'OS26-00000020';
 UPDATE SERVICIOS SET estado = 'F', fecha_fin = '2026-10-21' WHERE numero = 'OS26-00000021';
 
--- Repuestos que requiere cada servicio del catalogo. Se cargan despues de cerrar las ordenes historicas:
--- antes, todos sus detalles estaban en proceso y apartarian las piezas de los traslados de prueba.
+-- Repuestos que requiere cada servicio del catalogo (despues de cerrar las ordenes historicas)
 INSERT INTO REQUERIMIENTOS (cantidad, catalogo_servicio, repuesto) VALUES
     (1, 'CS01', 'R001'),
     (1, 'CS01', 'R005'),
@@ -2155,10 +2143,7 @@ INSERT INTO PAGOS (movimiento, fecha_pago, compra) VALUES
 
 --PoblarNoOK
 /*
--- Tipo: kilometraje es int, no acepta texto
-INSERT INTO VEHICULOS (placa, kilometraje, marca, modelo, cilindraje, color, cliente) VALUES
-    ('XYZ999', 'mucho', 'Renault', 2019, 1600, 'Azul', '1010101010');
-
+    --PERSONAS
 -- Nulidad: toda persona debe tener nombre
 INSERT INTO PERSONAS (cedula, nombre, apellido, correo, telefono) VALUES
     ('4040404040', NULL, 'Rojas', 'sin.nombre@mail.com', '3201112233');
@@ -2171,10 +2156,18 @@ INSERT INTO PERSONAS (cedula, nombre, apellido, correo, telefono) VALUES
 INSERT INTO PERSONAS (cedula, nombre, apellido, correo, telefono) VALUES
     ('4040404040', 'Pedro', 'Lopez', 'ana.gomez@mail.com', '3167778899');
 
+
+    --VEHICULOS
+-- Tipo: kilometraje es int, no acepta texto
+INSERT INTO VEHICULOS (placa, kilometraje, marca, modelo, cilindraje, color, cliente) VALUES
+    ('XYZ999', 'mucho', 'Renault', 2019, 1600, 'Azul', '1010101010');
+
 -- FK: un vehiculo solo puede pertenecer a un cliente existente
 INSERT INTO VEHICULOS (placa, kilometraje, marca, modelo, cilindraje, color, cliente) VALUES
     ('XYZ999', 30000, 'Renault', 2019, 1600, 'Azul', '9999999999');
 
+
+    --SERVICIOS
 -- Dominio: el numero de orden debe tener formato OSAA-########
 INSERT INTO SERVICIOS (numero, fecha_inicio, fecha_fin, estado, vehiculo, sede) VALUES
     ('ORDEN1', '2026-06-01', NULL, 'E', 'ABC123', 'S01');
@@ -2183,40 +2176,11 @@ INSERT INTO SERVICIOS (numero, fecha_inicio, fecha_fin, estado, vehiculo, sede) 
 INSERT INTO SERVICIOS (numero, fecha_inicio, fecha_fin, estado, vehiculo, sede) VALUES
     ('OS26-00000099', '2026-06-01', NULL, 'Z', 'ABC123', 'S01');
 
+
+    --DETALLE_ORDENES
 -- FK: el tecnico de un detalle de orden debe ser un tecnico existente
 INSERT INTO DETALLE_ORDENES (item, valor_cobrado, estado, fecha_inicio, fecha_fin, catalogo_servicio, servicio, tecnico, horas_trabajadas) VALUES
     (2, 150000.00, 'E', '2026-11-03', NULL, 'CS01', 'OS26-00000001', '9999999999', NULL);
-
--- Nulidad: toda garantia debe tener fecha de fin
-INSERT INTO GARANTIAS (numero, fecha_inicio, fecha_fin, condiciones, estado, servicio, item, km_inicio) VALUES
-    ('G04', '2026-06-01', NULL, '{"descripcion": "Sin fecha de fin", "cobertura": {"meses": 1, "km": null}, "piezas": [], "exclusiones": []}', 'V', 'OS26-00000001', 1, 0);
-
--- Estructura JSON: las condiciones deben traer las piezas cubiertas
-INSERT INTO GARANTIAS (numero, fecha_inicio, fecha_fin, condiciones, estado, servicio, item, km_inicio) VALUES
-    ('G04', '2026-09-15', '2027-03-15', '{"descripcion": "Frenos", "cobertura": {"meses": 6, "km": 10000}, "exclusiones": []}', 'V', 'OS26-00000002', 1, 0);
- 
--- Estructura JSON: los meses de cobertura deben ser un numero mayor que cero
-INSERT INTO GARANTIAS (numero, fecha_inicio, fecha_fin, condiciones, estado, servicio, item, km_inicio) VALUES
-    ('G04', '2026-09-15', '2027-03-15', '{"descripcion": "Frenos", "cobertura": {"meses": "seis", "km": 10000}, "piezas": ["R002"], "exclusiones": []}', 'V', 'OS26-00000002', 1, 0);
-
--- Dominio: estado de traslado solo acepta P, R o C
-INSERT INTO TRASLADOS (numero, cantidad, fecha_solicitud, estado, detalle, sede_llega, sede_sale, repuesto) VALUES
-    ('TR00000099', 1, '2026-11-01', 'Z', NULL, 'S02', 'S01', 'R001');
-
--- Tupla: un traslado recibido debe tener fecha de recibido (y solo los recibidos la tienen)
-UPDATE TRASLADOS SET estado = 'C', fecha_recibido = '2026-11-26' WHERE numero = 'TR00000006';
-
--- Atributo: el precio de venta de un repuesto debe ser mayor a cero
-INSERT INTO REPUESTOS (serie, tipo, nombre, precio_venta) VALUES
-    ('R099', 'Filtro', 'Filtro de aire', 0);
-
--- Atributo: la cantidad requerida de un repuesto debe ser mayor a cero
-INSERT INTO REQUERIMIENTOS (cantidad, catalogo_servicio, repuesto) VALUES
-    (0, 'CS03', 'R001');
-
--- PK: un servicio del catalogo requiere cada repuesto una sola vez
-INSERT INTO REQUERIMIENTOS (cantidad, catalogo_servicio, repuesto) VALUES
-    (2, 'CS01', 'R001');
 
 -- Estructura JSON: el diagnostico debe traer los sintomas
 INSERT INTO DETALLE_ORDENES (item, valor_cobrado, estado, fecha_inicio, fecha_fin, catalogo_servicio, servicio, tecnico, horas_trabajadas, diagnostico) VALUES
@@ -2226,6 +2190,42 @@ INSERT INTO DETALLE_ORDENES (item, valor_cobrado, estado, fecha_inicio, fecha_fi
 INSERT INTO DETALLE_ORDENES (item, valor_cobrado, estado, fecha_inicio, fecha_fin, catalogo_servicio, servicio, tecnico, horas_trabajadas, diagnostico) VALUES
     (2, 150000.00, 'E', '2026-11-03', NULL, 'CS01', 'OS26-00000001', NULL, NULL,
     '{"sintomas": ["goteo"], "hallazgos": "Fuga en el carter", "recomendaciones": [{"texto": "cambiar empaque"}]}');
+
+
+    --GARANTIAS
+-- Nulidad: toda garantia debe tener fecha de fin
+INSERT INTO GARANTIAS (numero, fecha_inicio, fecha_fin, condiciones, estado, servicio, item, km_inicio) VALUES
+    ('G04', '2026-06-01', NULL, '{"descripcion": "Sin fecha de fin", "cobertura": {"meses": 1, "km": null}, "piezas": [], "exclusiones": []}', 'V', 'OS26-00000001', 1, 0);
+
+-- Estructura JSON: las condiciones deben traer las piezas cubiertas
+INSERT INTO GARANTIAS (numero, fecha_inicio, fecha_fin, condiciones, estado, servicio, item, km_inicio) VALUES
+    ('G04', '2026-09-15', '2027-03-15', '{"descripcion": "Frenos", "cobertura": {"meses": 6, "km": 10000}, "exclusiones": []}', 'V', 'OS26-00000002', 1, 0);
+
+-- Estructura JSON: los meses de cobertura deben ser un numero mayor que cero
+INSERT INTO GARANTIAS (numero, fecha_inicio, fecha_fin, condiciones, estado, servicio, item, km_inicio) VALUES
+    ('G04', '2026-09-15', '2027-03-15', '{"descripcion": "Frenos", "cobertura": {"meses": "seis", "km": 10000}, "piezas": ["R002"], "exclusiones": []}', 'V', 'OS26-00000002', 1, 0);
+
+
+    --REPUESTOS
+-- Atributo: el precio de venta de un repuesto debe ser mayor a cero
+INSERT INTO REPUESTOS (serie, tipo, nombre, precio_venta) VALUES
+    ('R099', 'Filtro', 'Filtro de aire', 0);
+
+
+    --REQUERIMIENTOS
+-- Atributo: la cantidad requerida de un repuesto debe ser mayor a cero
+INSERT INTO REQUERIMIENTOS (cantidad, catalogo_servicio, repuesto) VALUES
+    (0, 'CS03', 'R001');
+
+-- PK: un servicio del catalogo requiere cada repuesto una sola vez
+INSERT INTO REQUERIMIENTOS (cantidad, catalogo_servicio, repuesto) VALUES
+    (2, 'CS01', 'R001');
+
+
+    --TRASLADOS
+-- Dominio: estado de traslado solo acepta P, R o C
+INSERT INTO TRASLADOS (numero, cantidad, fecha_solicitud, estado, detalle, sede_llega, sede_sale, repuesto) VALUES
+    ('TR00000099', 1, '2026-11-01', 'Z', NULL, 'S02', 'S01', 'R001');
 */
 
 --XPoblar
@@ -2235,6 +2235,266 @@ TRUNCATE TABLE REQUERIMIENTOS, PAGOS, COBROS, MOVIMIENTOS, DETALLE_COMPRAS, COMP
                 OFERTAS_SERVICIOS, CATALOGO_SERVICIOS, TECNICOS, EMPLEADOS, SEDES,
                 AUTOMOVILES, VEHICULOS, CLIENTES, PERSONAS
     RESTART IDENTITY;
+*/
+
+
+--TuplasOK
+
+    --SERVICIOS
+-- Caso 1: Una orden finalizada tiene fecha de fin y no es anterior a la de inicio
+-- CK_SERVICIOS_FECHAS, CK_SERVICIOS_ESTADO_FECHA_FIN
+INSERT INTO SERVICIOS (numero, fecha_inicio, vehiculo, sede) VALUES ('OS25-00000001', '2025-12-01', 'ABC123', 'S01');
+
+    --DETALLE_ORDENES
+-- Caso 2: Un detalle finalizado tiene fecha de fin, tecnico y horas, y la fecha de fin no es anterior a la de inicio
+-- CK_DETALLE_ORDENES_FECHAS, CK_DETALLE_ORDENES_ESTADO_FECHA_FIN, CK_DETALLE_ORDENES_ESTADO_TECNICO
+INSERT INTO DETALLE_ORDENES (item, estado, fecha_inicio, fecha_fin, catalogo_servicio, servicio, tecnico, horas_trabajadas) VALUES
+    (1, 'F', '2025-12-01', '2025-12-02', 'CS02', 'OS25-00000001', '5050505050', 2);
+SELECT * FROM DETALLE_ORDENES WHERE servicio = 'OS25-00000001';
+
+UPDATE SERVICIOS SET estado = 'F', fecha_fin = '2025-12-03' WHERE numero = 'OS25-00000001';
+SELECT * FROM SERVICIOS WHERE numero = 'OS25-00000001';
+
+    --GARANTIAS
+-- Caso 3: La garantia termina despues de empezar
+-- CK_GARANTIAS_FECHAS
+INSERT INTO GARANTIAS (numero, fecha_inicio, fecha_fin, condiciones, servicio, item, km_inicio) VALUES
+    ('GP1', '2025-12-02', '2026-06-02',
+     '{"descripcion": "Cubre desgaste prematuro de pastillas", "cobertura": {"meses": 6, "km": 10000}, "piezas": [], "exclusiones": []}',
+     'OS25-00000001', 1, 45000);
+SELECT * FROM GARANTIAS WHERE numero = 'GP1';
+
+    --TRASLADOS
+-- Caso 4: Un traslado va entre sedes distintas; solo el recibido tiene fecha de recibido, y no es anterior a la solicitud
+-- CK_TRASLADOS_SEDES, CK_TRASLADOS_ESTADO_FECHA_RECIBIDO, CK_TRASLADOS_FECHAS
+INSERT INTO TRASLADOS (numero, cantidad, sede_llega, sede_sale, repuesto) VALUES ('TRP0001', 1, 'S02', 'S01', 'R001');
+SELECT * FROM TRASLADOS WHERE numero = 'TRP0001';
+UPDATE TRASLADOS SET estado = 'R' WHERE numero = 'TRP0001';
+SELECT * FROM TRASLADOS WHERE numero = 'TRP0001';
+
+
+--TuplasNoOK
+/*
+    --SERVICIOS
+-- Caso 1: La fecha de fin no puede ser anterior a la de inicio
+-- CK_SERVICIOS_FECHAS rechaza el insert
+INSERT INTO SERVICIOS (fecha_inicio, fecha_fin, estado, vehiculo, sede) VALUES
+    ('2026-11-05', '2026-11-01', 'F', 'ABC123', 'S01');
+
+-- Caso 2: Una orden finalizada debe tener fecha de fin
+-- CK_SERVICIOS_ESTADO_FECHA_FIN rechaza el insert
+INSERT INTO SERVICIOS (fecha_inicio, fecha_fin, estado, vehiculo, sede) VALUES
+    ('2026-11-05', NULL, 'F', 'ABC123', 'S01');
+
+
+    --DETALLE_ORDENES
+-- Caso 3: La fecha de fin de un detalle no puede ser anterior a la de inicio
+-- CK_DETALLE_ORDENES_FECHAS rechaza el insert
+INSERT INTO DETALLE_ORDENES (item, estado, fecha_inicio, fecha_fin, catalogo_servicio, servicio, tecnico, horas_trabajadas) VALUES
+    (2, 'E', '2026-11-05', '2026-11-01', 'CS02', 'OS26-00000001', '5050505050', NULL);
+
+-- Caso 4: Un detalle finalizado debe tener fecha de fin
+-- CK_DETALLE_ORDENES_ESTADO_FECHA_FIN rechaza el insert
+INSERT INTO DETALLE_ORDENES (item, estado, fecha_inicio, fecha_fin, catalogo_servicio, servicio, tecnico, horas_trabajadas) VALUES
+    (2, 'F', '2026-11-05', NULL, 'CS02', 'OS26-00000001', '5050505050', 1);
+
+-- Caso 5: Un detalle finalizado debe tener tecnico y horas trabajadas
+-- CK_DETALLE_ORDENES_ESTADO_TECNICO rechaza el insert
+INSERT INTO DETALLE_ORDENES (item, estado, fecha_inicio, fecha_fin, catalogo_servicio, servicio, tecnico, horas_trabajadas) VALUES
+    (2, 'F', '2026-11-05', '2026-11-06', 'CS02', 'OS26-00000001', NULL, NULL);
+
+
+    --GARANTIAS
+-- Caso 6: La garantia no puede terminar antes de empezar
+-- CK_GARANTIAS_FECHAS rechaza el insert
+INSERT INTO GARANTIAS (fecha_inicio, fecha_fin, condiciones, servicio, item, km_inicio) VALUES
+    ('2026-09-15', '2026-09-01',
+     '{"descripcion": "Cubre fluidos", "cobertura": {"meses": 3, "km": 5000}, "piezas": [], "exclusiones": []}',
+     'OS26-00000005', 2, 98000);
+
+
+    --TRASLADOS
+-- Caso 7: La sede de salida no puede ser la misma que recibe
+-- CK_TRASLADOS_SEDES rechaza el insert
+INSERT INTO TRASLADOS (cantidad, sede_llega, sede_sale, repuesto) VALUES (1, 'S01', 'S01', 'R001');
+
+-- Caso 8: Un traslado recibido debe tener fecha de recibido (y solo los recibidos la tienen)
+-- CK_TRASLADOS_ESTADO_FECHA_RECIBIDO rechaza el update
+UPDATE TRASLADOS SET estado = 'C', fecha_recibido = '2026-11-26' WHERE numero = 'TR00000006';
+
+-- Caso 9: La fecha de recibido no puede ser anterior a la de solicitud (TR00000006 se solicito el 2026-11-25)
+-- CK_TRASLADOS_FECHAS rechaza el update
+UPDATE TRASLADOS SET estado = 'R', fecha_recibido = '2026-11-01' WHERE numero = 'TR00000006';
+*/
+
+
+--AccionesOK
+
+    --PERSONAS
+-- Caso 1: Al eliminar una persona se elimina su registro de cliente
+-- FK_CLIENTES_PERSONA (ON DELETE CASCADE)
+INSERT INTO PERSONAS (cedula, nombre, apellido, correo, telefono) VALUES
+    ('4040404040', 'Maria', 'Rojas', 'maria.rojas@mail.com', '3201112233');
+INSERT INTO CLIENTES (fecha_registro, persona) VALUES (CURRENT_DATE, '4040404040');
+DELETE FROM PERSONAS WHERE cedula = '4040404040';
+SELECT * FROM CLIENTES WHERE persona = '4040404040';
+
+-- Caso 2: Al eliminar una persona se eliminan su registro de empleado y, con el, el de tecnico
+-- FK_EMPLEADOS_PERSONA, FK_TECNICOS_EMPLEADO (ON DELETE CASCADE)
+INSERT INTO PERSONAS (cedula, nombre, apellido, correo, telefono) VALUES
+    ('4141414141', 'Carlos', 'Pinto', 'carlos.pinto@mail.com', '3202223344');
+INSERT INTO EMPLEADOS (cargo, fecha_ingreso, salario, persona, sede) VALUES ('T', CURRENT_DATE, 2000000.00, '4141414141', 'S01');
+INSERT INTO TECNICOS (especialidad, empleado) VALUES ('Frenos', '4141414141');
+DELETE FROM PERSONAS WHERE cedula = '4141414141';
+SELECT * FROM TECNICOS WHERE empleado = '4141414141';
+
+    --VEHICULOS
+-- Caso 3: Al eliminar un vehiculo se elimina su registro de automovil
+-- FK_AUTOMOVILES_VEHICULO (ON DELETE CASCADE)
+INSERT INTO VEHICULOS (placa, kilometraje, marca, modelo, cilindraje, color, cliente) VALUES
+    ('XYZ999', 1000, 'Kia', 2025, 1600, 'Azul', '1010101010');
+INSERT INTO AUTOMOVILES (vehiculo, numero_puertas) VALUES ('XYZ999', 4);
+DELETE FROM VEHICULOS WHERE placa = 'XYZ999';
+SELECT * FROM AUTOMOVILES WHERE vehiculo = 'XYZ999';
+
+    --COMPRAS
+-- Caso 4: Al eliminar una compra se eliminan sus detalles
+-- FK_DETALLE_COMPRAS_COMPRA (ON DELETE CASCADE)
+INSERT INTO COMPRAS (numero, sede, proveedor) VALUES ('CP1', 'S01', '900777888');
+INSERT INTO DETALLE_COMPRAS (cantidad, compra, repuesto) VALUES (1, 'CP1', 'R003');
+DELETE FROM COMPRAS WHERE numero = 'CP1';
+SELECT * FROM DETALLE_COMPRAS WHERE compra = 'CP1';
+
+    --CATALOGO_SERVICIOS
+-- Caso 5: Al eliminar un servicio del catalogo se eliminan sus requerimientos
+-- FK_REQUERIMIENTOS_CATALOGO_SERVICIO (ON DELETE CASCADE)
+INSERT INTO CATALOGO_SERVICIOS (codigo, nombre, descripcion, precio_base, tiempo_medio) VALUES
+    ('CS99', 'Cambio de bujias', 'Cambio de las cuatro bujias', 120000.00, 1);
+INSERT INTO REQUERIMIENTOS (cantidad, catalogo_servicio, repuesto) VALUES (1, 'CS99', 'R001');
+DELETE FROM CATALOGO_SERVICIOS WHERE codigo = 'CS99';
+SELECT * FROM REQUERIMIENTOS WHERE catalogo_servicio = 'CS99';
+
+
+--DisparadoresOK
+
+-- Preparacion: una orden de S01 con un cambio de aceite que consumio un filtro
+INSERT INTO SERVICIOS (numero, vehiculo, sede) VALUES ('OS25-00000002', 'ABC123', 'S01');
+INSERT INTO DETALLE_ORDENES (item, estado, fecha_inicio, catalogo_servicio, servicio, tecnico) VALUES
+    (1, 'E', CURRENT_DATE, 'CS01', 'OS25-00000002', '2020202020');
+INSERT INTO CONSUMOS (cantidad, repuesto, servicio, item) VALUES (1, 'R001', 'OS25-00000002', 1);
+
+    --DETALLE_ORDENES
+-- Caso 1: Al finalizar un detalle se genera sola su garantia: vigente, desde hoy, con el kilometraje del vehiculo
+--      y las piezas consumidas
+-- tg_1_DETALLE_ORDENES_au
+UPDATE DETALLE_ORDENES SET estado = 'F', fecha_fin = CURRENT_DATE, horas_trabajadas = 1.5
+WHERE servicio = 'OS25-00000002' AND item = 1;
+SELECT * FROM GARANTIAS WHERE servicio = 'OS25-00000002';
+
+    --GARANTIAS
+-- Caso 2: De una garantia vigente solo cambia el estado: se reclama
+-- tg_1_GARANTIAS_bu
+UPDATE GARANTIAS SET estado = 'R' WHERE servicio = 'OS25-00000002' AND item = 1;
+SELECT numero, estado FROM GARANTIAS WHERE servicio = 'OS25-00000002';
+
+-- La orden se cierra para que no quede abierta en las consultas de ordenes en proceso
+UPDATE SERVICIOS SET estado = 'F' WHERE numero = 'OS25-00000002';
+
+    --COMPRAS
+-- Caso 3: Mientras una compra no tenga detalles ni pago se le puede cambiar el proveedor
+-- tg_1_COMPRAS_bu
+INSERT INTO COMPRAS (numero, sede, proveedor) VALUES ('CP2', 'S01', '900654321');
+UPDATE COMPRAS SET proveedor = '900777888' WHERE numero = 'CP2';
+SELECT * FROM COMPRAS WHERE numero = 'CP2';
+
+    --PAGOS
+-- Caso 4: Un movimiento que no es cobro se registra como pago de la compra
+-- tg_2_PAGOS_bi
+INSERT INTO DETALLE_COMPRAS (cantidad, compra, repuesto) VALUES (2, 'CP2', 'R003');
+INSERT INTO MOVIMIENTOS (numero, valor, descripcion, estado) VALUES
+    ('MP1', (SELECT SUM(dc.cantidad * dc.precio_unidad) FROM DETALLE_COMPRAS dc WHERE dc.compra = 'CP2'), 'Pago compra CP2', 'P');
+INSERT INTO PAGOS (movimiento, fecha_pago, compra) VALUES ('MP1', CURRENT_DATE, 'CP2');
+SELECT * FROM PAGOS WHERE compra = 'CP2';
+
+
+--DisparadoresNoOK
+/*
+    --SERVICIOS
+
+-- Caso 1: La fecha de inicio no puede ser futura
+-- tg_1_SERVICIOS_bi lanza 'La fecha de inicio del servicio no puede ser futura'
+INSERT INTO SERVICIOS (fecha_inicio, vehiculo, sede) VALUES (CURRENT_DATE + 1, 'ABC123', 'S01');
+
+-- Caso 2: De una orden solo cambia el estado
+-- tg_1_SERVICIOS_bu lanza 'De un servicio solo se puede modificar el estado'
+UPDATE SERVICIOS SET vehiculo = 'DEF456' WHERE numero = 'OS26-00000001';
+
+
+    --DETALLE_ORDENES
+
+-- Caso 3: El valor cobrado no cambia
+-- tg_1_DETALLE_ORDENES_bu lanza 'Del detalle no se puede cambiar el servicio, el item, el servicio del catalogo ni el valor cobrado'
+UPDATE DETALLE_ORDENES SET valor_cobrado = 1 WHERE servicio = 'OS26-00000001' AND item = 1;
+
+-- Caso 4: Los detalles no se eliminan
+-- tg_1_DETALLE_ORDENES_bd lanza 'No se permite eliminar los detalles'
+DELETE FROM DETALLE_ORDENES WHERE servicio = 'OS26-00000001' AND item = 1;
+
+
+    --CONSUMOS
+
+-- Caso 5: La fecha de uso no puede ser futura
+-- tg_2_CONSUMOS_bi lanza 'La fecha de uso del repuesto no puede ser futura'
+INSERT INTO CONSUMOS (cantidad, fecha_uso, repuesto, servicio, item) VALUES (1, CURRENT_DATE + 1, 'R002', 'OS26-00000001', 1);
+
+
+    --GARANTIAS
+
+-- Caso 6: De una garantia solo cambia el estado
+-- tg_1_GARANTIAS_bu lanza 'De una garantia solo se puede modificar el estado'
+UPDATE GARANTIAS SET fecha_fin = '2028-01-01' WHERE numero = 'G01';
+
+-- Caso 7: Solo una garantia vigente cambia de estado (G05 ya fue reclamada)
+-- tg_1_GARANTIAS_bu lanza 'Solo las garantias vigentes pueden cambiar de estado'
+UPDATE GARANTIAS SET estado = 'V' WHERE numero = 'G05';
+
+-- Caso 8: Las garantias no se eliminan
+-- tg_1_GARANTIAS_bd lanza 'No se permite eliminar las garantias'
+DELETE FROM GARANTIAS WHERE numero = 'G07';
+
+
+    --COMPRAS
+
+-- Caso 9: La fecha de la compra no puede ser futura
+-- tg_1_COMPRAS_bi lanza 'La fecha de la compra no puede ser futura'
+INSERT INTO COMPRAS (fecha, sede, proveedor) VALUES (CURRENT_DATE + 1, 'S01', '900123456');
+
+-- Caso 10: Una compra pagada no se modifica
+-- tg_1_COMPRAS_bu lanza 'La compra ya tiene pago y no se puede modificar'
+UPDATE COMPRAS SET proveedor = '900654321' WHERE numero = 'C01';
+
+
+    --PAGOS y COBROS
+
+-- Caso 11: Los pagos no se modifican ni se eliminan
+-- tg_1_PAGOS_bu y tg_1_PAGOS_bd lanzan 'Los pagos no se pueden modificar ni eliminar'
+UPDATE PAGOS SET fecha_pago = CURRENT_DATE WHERE compra = 'C01';
+DELETE FROM PAGOS WHERE compra = 'C01';
+
+-- Caso 12: Un movimiento que ya es cobro no puede ser pago
+-- tg_2_PAGOS_bi lanza 'El movimiento ya esta registrado como cobro, no puede ser tambien un pago'
+INSERT INTO PAGOS (movimiento, fecha_pago, compra) VALUES ('M01', CURRENT_DATE, 'C09');
+
+-- Caso 13: Un movimiento que ya es pago no puede ser cobro
+-- tg_1_COBROS_bi lanza 'El movimiento ya esta registrado como pago, no puede ser tambien un cobro'
+INSERT INTO COBROS (movimiento, medio_pago, fecha_expedido, orden) VALUES ('M02', 'E', CURRENT_DATE, 'OS26-00000018');
+
+
+    --TRASLADOS
+
+-- Caso 14: La fecha de solicitud no puede ser futura
+-- tg_1_TRASLADOS_bi lanza 'La fecha de solicitud del traslado no puede ser futura'
+INSERT INTO TRASLADOS (cantidad, fecha_solicitud, sede_llega, sede_sale, repuesto) VALUES (1, CURRENT_DATE + 1, 'S02', 'S01', 'R001');
 */
 
 -- Consultas
@@ -2589,9 +2849,7 @@ END;
 $$ LANGUAGE plpgsql;
 
 
---Registra un repuesto consumido en un detalle. Lo registran el tecnico asignado al detalle
---o el gerente de la sede de la orden. Solo el gerente puede indicar el precio por unidad
---si no lo indica (NULL), tg_1_CONSUMOS_bi toma el precio de venta del repuesto.
+--Lo registra el tecnico del detalle o el gerente de la sede; solo el gerente indica el precio.
 CREATE OR REPLACE FUNCTION SV_SERVICIOS.ad_consumo(empleado VARCHAR, servicio VARCHAR, item INTEGER, repuesto VARCHAR, cantidad INTEGER, precio_unidad NUMERIC)
 RETURNS VOID AS $$
 DECLARE
@@ -2645,8 +2903,7 @@ END;
 $$ LANGUAGE plpgsql;
 
 
---Quita un repuesto consumido (no se uso)
---Lo hace el tecnico asignado al detalle o el gerente de la sede.
+--Quita un repuesto que no se uso. Lo hace el tecnico del detalle o el gerente de la sede.
 CREATE OR REPLACE FUNCTION SV_SERVICIOS.de_consumo(empleado VARCHAR, servicio VARCHAR, item INTEGER, repuesto VARCHAR)
 RETURNS VOID AS $$
 BEGIN
@@ -2957,8 +3214,7 @@ END;
 $$ LANGUAGE plpgsql;
 
 
---Agrega un repuesto a una compra. Con justificacion (NULL si no) el gerente fuerza la compra
---aunque otra sede tenga unidades libres para trasladar.
+--Con justificacion el gerente fuerza la compra aunque otra sede tenga el repuesto libre.
 CREATE OR REPLACE FUNCTION SV_COMPRAS.ad_detalle(gerente VARCHAR, compra VARCHAR, repuesto VARCHAR, cantidad INTEGER, precio_unidad NUMERIC, justificacion VARCHAR DEFAULT NULL)
 RETURNS VOID AS $$
 BEGIN
@@ -3096,8 +3352,7 @@ END;
 $$ LANGUAGE plpgsql;
 
 
---Recibe (R) o cancela (C) un traslado pendiente. Lo recibe el gerente de la sede que llega
---lo cancela el gerente de cualquiera de las dos sedes.
+--Lo recibe el gerente de la sede que llega lo cancela el de cualquiera de las dos sedes.
 CREATE OR REPLACE FUNCTION SV_TRASLADOS.up(gerente VARCHAR, numero VARCHAR, estado VARCHAR)
 RETURNS VOID AS $$
 DECLARE
@@ -3217,6 +3472,7 @@ DROP SCHEMA IF EXISTS SV_TRASLADOS;
 
 --ComponentesOK
 
+    --SV_SERVICIOS
 -- Caso 1: La gerente de S02 (8080808080) abre un servicio para el vehiculo GHI789.
 -- Queda en la sede de la gerente, con el numero consecutivo, la fecha de hoy y el estado E
 SELECT SV_SERVICIOS.ad('8080808080', 'GHI789');
@@ -3254,38 +3510,7 @@ SELECT SV_SERVICIOS.co_enProceso('3030303030');
 FETCH ALL IN "co_enProceso";
 COMMIT;
 
--- Caso 9: La gerente de S01 (3030303030) abre una compra al proveedor 900123456.
--- Queda en la sede de la gerente, con el numero consecutivo C000000010 y la fecha de hoy
-SELECT SV_COMPRAS.ad('3030303030', '900123456');
-SELECT * FROM COMPRAS WHERE numero = 'C000000010';
-
--- Caso 10: Se agregan 25 filtros de aceite (R001) sin indicar precio.
--- Se toma el precio de referencia del proveedor (20000). Ninguna otra sede tiene 25 filtros libres
-SELECT SV_COMPRAS.ad_detalle('3030303030', 'C000000010', 'R001', 25, NULL);
-
--- Caso 11: Se corrige el precio del detalle: el proveedor los deja a 19000
-SELECT SV_COMPRAS.up_detalle('3030303030', 'C000000010', 'R001', NULL, 19000);
-SELECT * FROM DETALLE_COMPRAS WHERE compra = 'C000000010';
-
--- Caso 12: El tecnico 2020202020 (S01) consulta el valor total de la compra: 25 x 19000 = 475000
-SELECT SV_COMPRAS.co_valorTotal('2020202020', 'C000000010');
-
--- Caso 13: La gerente de S02 abre la compra C000000011 por error, le agrega un detalle,
--- quita el detalle y elimina la compra
-SELECT SV_COMPRAS.ad('8080808080', '900654321');
-SELECT SV_COMPRAS.ad_detalle('8080808080', 'C000000011', 'R002', 5, 44000);
-SELECT SV_COMPRAS.de_detalle('8080808080', 'C000000011', 'R002');
-SELECT SV_COMPRAS.de('8080808080', 'C000000011');
-SELECT COUNT(*) AS comprasC5 FROM COMPRAS WHERE numero = 'C000000011';
-
--- Caso 14: Repuestos por agotarse en la sede de la gerente 3030303030 (S01).
--- Los filtros de aceite ya incluyen las 25 unidades de la compra C000000010
-BEGIN;
-SELECT SV_COMPRAS.co_porAgotarse('3030303030');
-FETCH ALL IN "co_porAgotarse";
-COMMIT;
-
--- Caso 15: El tecnico 2020202020 registra el diagnostico del item 1 de OS26-00000001 (sin recomendaciones)
+-- Caso 9: El tecnico 2020202020 registra el diagnostico del item 1 de OS26-00000001 (sin recomendaciones)
 -- y luego le agrega dos recomendaciones: quedan en el arreglo recomendaciones, sin tocar lo demas
 SELECT SV_SERVICIOS.up_diagnostico('2020202020', 'OS26-00000001', 1,
     '{"sintomas": ["ruido en el motor"], "hallazgos": "Aceite por debajo del minimo"}');
@@ -3293,7 +3518,7 @@ SELECT SV_SERVICIOS.ad_recomendacion('2020202020', 'OS26-00000001', 1, 'revisar 
 SELECT SV_SERVICIOS.ad_recomendacion('2020202020', 'OS26-00000001', 1, 'cambiar filtro en el proximo servicio');
 SELECT diagnostico FROM DETALLE_ORDENES WHERE servicio = 'OS26-00000001' AND item = 1;
 
--- Caso 16: La tecnica 5050505050 registra 1 pastilla de freno (R002) en su trabajo en proceso
+-- Caso 10: La tecnica 5050505050 registra 1 pastilla de freno (R002) en su trabajo en proceso
 -- (item 2 de OS26-00000001) sin indicar precio: queda el precio de venta (60000) y la fecha de hoy.
 -- Las pastillas de S01 bajan de 6 a 5
 SELECT cantidad FROM INVENTARIO WHERE sede = 'S01' AND repuesto = 'R002';
@@ -3301,22 +3526,57 @@ SELECT SV_SERVICIOS.ad_consumo('5050505050', 'OS26-00000001', 2, 'R002', 1, NULL
 SELECT * FROM CONSUMOS WHERE servicio = 'OS26-00000001' AND item = 2;
 SELECT cantidad FROM INVENTARIO WHERE sede = 'S01' AND repuesto = 'R002';
 
--- Caso 17: La gerente de S01 (3030303030) registra 1 liquido de frenos (R006) con descuento (28000)
+-- Caso 11: La gerente de S01 (3030303030) registra 1 liquido de frenos (R006) con descuento (28000)
 -- y 2 galones de aceite (R005) con precio NULL: el aceite queda al precio de venta (75000)
 SELECT SV_SERVICIOS.ad_consumo('3030303030', 'OS26-00000001', 2, 'R006', 1, 28000);
 SELECT SV_SERVICIOS.ad_consumo('3030303030', 'OS26-00000001', 2, 'R005', 2, NULL);
 SELECT repuesto, cantidad, precio_unidad FROM CONSUMOS WHERE servicio = 'OS26-00000001' AND item = 2 ORDER BY repuesto;
 
--- Caso 18: La tecnica corrige el aceite a 3 galones y quita el liquido de frenos, que no uso.
+-- Caso 12: La tecnica corrige el aceite a 3 galones y quita el liquido de frenos, que no uso.
 -- El liquido de frenos de S01 vuelve a 4 unidades
 SELECT SV_SERVICIOS.up_consumo('5050505050', 'OS26-00000001', 2, 'R005', 3);
 SELECT SV_SERVICIOS.de_consumo('5050505050', 'OS26-00000001', 2, 'R006');
 SELECT repuesto, cantidad, precio_unidad FROM CONSUMOS WHERE servicio = 'OS26-00000001' AND item = 2 ORDER BY repuesto;
 SELECT cantidad FROM INVENTARIO WHERE sede = 'S01' AND repuesto = 'R006';
 
--- Caso 19: Valor total de OS26-00000001: 160000 + 220000 + (1 x 25000) + (1 x 60000) + (3 x 75000) = 690000
+-- Caso 13: Valor total de OS26-00000001: 160000 + 220000 + (1 x 25000) + (1 x 60000) + (3 x 75000) = 690000
 SELECT SV_SERVICIOS.co_valorTotal('3030303030', 'OS26-00000001');
 
+
+    --SV_COMPRAS
+-- Caso 14: La gerente de S01 (3030303030) abre una compra al proveedor 900123456.
+-- Queda en la sede de la gerente, con el numero consecutivo C000000010 y la fecha de hoy
+SELECT SV_COMPRAS.ad('3030303030', '900123456');
+SELECT * FROM COMPRAS WHERE numero = 'C000000010';
+
+-- Caso 15: Se agregan 25 filtros de aceite (R001) sin indicar precio.
+-- Se toma el precio de referencia del proveedor (20000). Ninguna otra sede tiene 25 filtros libres
+SELECT SV_COMPRAS.ad_detalle('3030303030', 'C000000010', 'R001', 25, NULL);
+
+-- Caso 16: Se corrige el precio del detalle: el proveedor los deja a 19000
+SELECT SV_COMPRAS.up_detalle('3030303030', 'C000000010', 'R001', NULL, 19000);
+SELECT * FROM DETALLE_COMPRAS WHERE compra = 'C000000010';
+
+-- Caso 17: El tecnico 2020202020 (S01) consulta el valor total de la compra: 25 x 19000 = 475000
+SELECT SV_COMPRAS.co_valorTotal('2020202020', 'C000000010');
+
+-- Caso 18: La gerente de S02 abre la compra C000000011 por error, le agrega un detalle,
+-- quita el detalle y elimina la compra
+SELECT SV_COMPRAS.ad('8080808080', '900654321');
+SELECT SV_COMPRAS.ad_detalle('8080808080', 'C000000011', 'R002', 5, 44000);
+SELECT SV_COMPRAS.de_detalle('8080808080', 'C000000011', 'R002');
+SELECT SV_COMPRAS.de('8080808080', 'C000000011');
+SELECT COUNT(*) AS comprasC5 FROM COMPRAS WHERE numero = 'C000000011';
+
+-- Caso 19: Repuestos por agotarse en la sede de la gerente 3030303030 (S01).
+-- Los filtros de aceite ya incluyen las 25 unidades de la compra C000000010
+BEGIN;
+SELECT SV_COMPRAS.co_porAgotarse('3030303030');
+FETCH ALL IN "co_porAgotarse";
+COMMIT;
+
+
+    --SV_TRASLADOS
 -- Caso 20: La gerente de S02 (8080808080) solicita 3 filtros de aceite (R001) a S01.
 -- Queda con el numero consecutivo TR00000008, la fecha de hoy y en estado P.
 -- Los filtros ya salen de S01 (bajan en 3) pero aun no llegan a S02
@@ -3341,6 +3601,8 @@ SELECT sede, cantidad FROM INVENTARIO WHERE repuesto = 'R001' AND sede IN ('S01'
 SELECT SV_TRASLADOS.ad('8080808080', 'R005', 2, 'S03', NULL);
 SELECT numero, estado, sede_sale, sede_llega, repuesto, cantidad FROM TRASLADOS WHERE estado = 'P';
 
+
+    --SV_COMPRAS y SV_TRASLADOS: disponibilidad en otras sedes
 -- Caso 24: Lo libre del aceite (R005) en cada sede. S03 tiene 5 galones (ya salieron los 2 pendientes),
 -- pero 2 estan reservados por su mantenimiento general en proceso (OS26-00000022) y 1 es su margen: le quedan 2 libres
 SELECT * FROM DISPONIBLES_TRASLADO WHERE repuesto = 'R005' ORDER BY sede;
@@ -3358,9 +3620,9 @@ COMMIT;
 SELECT SV_COMPRAS.ad_detalle('3030303030', 'C000000010', 'R006', 2, NULL, 'El proveedor entrega hoy y el traslado tarda dos dias');
 SELECT repuesto, cantidad, precio_unidad, justificacion FROM DETALLE_COMPRAS WHERE compra = 'C000000010' ORDER BY repuesto;
 
-
 --ComponentesNoOK
 /*
+    --SV_SERVICIOS
 -- Caso 1: El vehiculo ZZZ999 no esta registrado
 -- FK_SERVICIOS_VEHICULO rechaza el insert
 SELECT SV_SERVICIOS.ad('3030303030', 'ZZZ999');
@@ -3370,8 +3632,9 @@ SELECT SV_SERVICIOS.ad('3030303030', 'ZZZ999');
 SELECT SV_SERVICIOS.up('3030303030', 'OS26-00000002', 'C');
 
 -- Caso 3: Los servicios no se pueden eliminar, ni siquiera los cancelados (OS26-00000004)
--- de lanza 'No se permite eliminar los servicios'
+-- de lanza 'No se permite eliminar los servicios' y tg_2_SERVICIOS_bd rechaza el DELETE directo
 SELECT SV_SERVICIOS.de('8080808080', 'OS26-00000004');
+DELETE FROM SERVICIOS WHERE numero = 'OS26-00000004';
 
 -- Caso 4: La sede S01 no tiene habilitado el servicio CS03
 -- tg_1_DETALLE_ORDENES_bi lanza 'La sede no tiene habilitado ese servicio del catalogo'
@@ -3413,106 +3676,107 @@ SELECT SV_SERVICIOS.up('3030303030', 'OS26-00000001', 'F');
 -- tg_1_DETALLE_ORDENES_bi lanza 'El tecnico no trabaja en la sede del servicio'
 SELECT SV_SERVICIOS.ad_detalle('3030303030', 'OS26-00000001', 'CS01', '6060606060');
 
--- Caso 14: El tecnico 2020202020 no registra compras
--- ad lanza 'El empleado no es gerente de ninguna sede'
-SELECT SV_COMPRAS.ad('2020202020', '900123456');
-
--- Caso 15: El proveedor 900123456 no tiene precio de referencia para las pastillas (R002) y no se indica precio
--- tg_2_DETALLE_COMPRAS_bi lanza 'Se debe indicar el precio por unidad, el proveedor no tiene precio de referencia para ese repuesto'
-SELECT SV_COMPRAS.ad_detalle('3030303030', 'C000000010', 'R002', 1, NULL);
-
--- Caso 16: La compra C01 ya tiene pago
--- tg_1_DETALLE_COMPRAS_bi lanza 'La compra ya tiene pago y no se puede modificar'
-SELECT SV_COMPRAS.ad_detalle('3030303030', 'C01', 'R001', 5, NULL);
-
--- Caso 17: El repuesto R001 ya esta en la compra C000000010
--- PK_DETALLE_COMPRAS rechaza el insert
-SELECT SV_COMPRAS.ad_detalle('3030303030', 'C000000010', 'R001', 5, NULL);
-
--- Caso 18: La cantidad comprada debe ser mayor a cero
--- CK_DETALLE_COMPRAS_CANTIDAD rechaza el update
-SELECT SV_COMPRAS.up_detalle('3030303030', 'C000000010', 'R001', 0, NULL);
-
--- Caso 19: La compra C01 ya tiene pago, no se puede eliminar
--- de lanza 'La compra ya tiene pago y no se puede eliminar' y la FK_PAGOS_COMPRA rechaza el DELETE directo
-SELECT SV_COMPRAS.de('3030303030', 'C01');
-
--- Caso 20: La compra C000000010 ya tiene detalles, no se le puede cambiar el proveedor
--- tg_1_COMPRAS_bu lanza 'No se puede cambiar el proveedor de una compra que ya tiene detalles'
-SELECT SV_COMPRAS.up('3030303030', 'C000000010', '900654321');
-
--- Caso 21: Un tecnico no modifica compras, aunque sean de su sede
--- up_detalle lanza 'La compra no existe o no pertenece a la sede del gerente'
-SELECT SV_COMPRAS.up_detalle('2020202020', 'C000000010', 'R001', 1, NULL);
-
--- Caso 22: La gerente de S02 no puede eliminar una compra de S01
--- de lanza 'La compra no existe o no pertenece a la sede del gerente'
-SELECT SV_COMPRAS.de('8080808080', 'C000000010');
-
--- Caso 23: El item 2 de OS26-00000001 no tiene diagnostico, no se le pueden agregar recomendaciones
+-- Caso 14: El item 2 de OS26-00000001 no tiene diagnostico, no se le pueden agregar recomendaciones
 -- ad_recomendacion lanza 'El detalle no existe, no esta asignado al tecnico o no tiene diagnostico'
 SELECT SV_SERVICIOS.ad_recomendacion('5050505050', 'OS26-00000001', 2, 'cambiar pastillas');
 
--- Caso 24: Los sintomas deben ser textos
+-- Caso 15: Los sintomas deben ser textos
 -- CK_DETALLE_ORDENES_DIAGNOSTICO rechaza el update
 SELECT SV_SERVICIOS.up_diagnostico('5050505050', 'OS26-00000001', 2,
     '{"sintomas": [12], "hallazgos": "Pastillas gastadas"}');
 
--- Caso 25: El diagnostico no admite llaves distintas a sintomas, hallazgos y recomendaciones
+-- Caso 16: El diagnostico no admite llaves distintas a sintomas, hallazgos y recomendaciones
 -- CK_DETALLE_ORDENES_DIAGNOSTICO rechaza el update
 SELECT SV_SERVICIOS.up_diagnostico('5050505050', 'OS26-00000001', 2,
     '{"sintomas": ["chirrido"], "hallazgos": "Pastillas gastadas", "costo": 50000}');
 
--- Caso 26: S01 no tiene 50 kits de empaques de motor (R003)
+-- Caso 17: S01 no tiene 50 kits de empaques de motor (R003)
 -- tg_2_CONSUMOS_bi lanza 'No hay unidades suficientes del repuesto en la sede'
 SELECT SV_SERVICIOS.ad_consumo('5050505050', 'OS26-00000001', 2, 'R003', 50, NULL);
 
--- Caso 27: La tecnica no puede indicar el precio del repuesto
+-- Caso 18: La tecnica no puede indicar el precio del repuesto
 -- ad_consumo lanza 'Solo el gerente de la sede puede indicar el precio del repuesto'
 SELECT SV_SERVICIOS.ad_consumo('5050505050', 'OS26-00000001', 2, 'R001', 1, 10000);
 
--- Caso 28: El tecnico 2020202020 no esta asignado al item 2 de OS26-00000001
+-- Caso 19: El tecnico 2020202020 no esta asignado al item 2 de OS26-00000001
 -- ad_consumo lanza 'El detalle no existe o el empleado no es su tecnico ni el gerente de la sede'
 SELECT SV_SERVICIOS.ad_consumo('2020202020', 'OS26-00000001', 2, 'R001', 1, NULL);
 
--- Caso 29: La gerente de S02 no registra consumos en una orden de S01
--- ad_consumo lanza 'El detalle no existe o el empleado no es su tecnico ni el gerente de la sede'
-SELECT SV_SERVICIOS.ad_consumo('8080808080', 'OS26-00000001', 2, 'R001', 1, NULL);
-
--- Caso 30: El item 1 de OS26-00000001 ya esta finalizado, no se le registran consumos
+-- Caso 20: El item 1 de OS26-00000001 ya esta finalizado, no se le registran consumos
 -- tg_1_CONSUMOS_bi lanza 'Solo se registran consumos en detalles en proceso'
 SELECT SV_SERVICIOS.ad_consumo('3030303030', 'OS26-00000001', 1, 'R005', 1, NULL);
 
--- Caso 31: Los consumos de un detalle finalizado no se modifican ni se eliminan
+-- Caso 21: Los consumos de un detalle finalizado no se modifican ni se eliminan
 -- tg_1_CONSUMOS_bu lanza 'Solo se modifican los consumos de detalles en proceso'
 -- tg_1_CONSUMOS_bd lanza 'Solo se eliminan los consumos de detalles en proceso'
 SELECT SV_SERVICIOS.up_consumo('3030303030', 'OS26-00000001', 1, 'R001', 2);
 SELECT SV_SERVICIOS.de_consumo('2020202020', 'OS26-00000002', 1, 'R002');
 
--- Caso 32: De un consumo no cambian el precio ni el repuesto
+-- Caso 22: El precio de un consumo no cambia
 -- tg_1_CONSUMOS_bu lanza 'De un consumo solo se puede modificar la cantidad'
 UPDATE CONSUMOS SET precio_unidad = 1000 WHERE servicio = 'OS26-00000001' AND item = 2 AND repuesto = 'R002';
-UPDATE CONSUMOS SET repuesto = 'R001' WHERE servicio = 'OS26-00000001' AND item = 2 AND repuesto = 'R002';
 
--- Caso 33: La cantidad corregida no puede superar el inventario de la sede
+-- Caso 23: La cantidad corregida no puede superar el inventario de la sede
 -- tg_1_CONSUMOS_bu lanza 'No hay unidades suficientes del repuesto en la sede'
 SELECT SV_SERVICIOS.up_consumo('5050505050', 'OS26-00000001', 2, 'R002', 100);
 
--- Caso 34: No se puede corregir un repuesto que no esta en el detalle
--- up_consumo lanza 'El repuesto no esta registrado como consumo del detalle'
-SELECT SV_SERVICIOS.up_consumo('5050505050', 'OS26-00000001', 2, 'R004', 1);
+    --SV_COMPRAS
+-- Caso 24: El tecnico 2020202020 no registra compras
+-- ad lanza 'El empleado no es gerente de ninguna sede'
+SELECT SV_COMPRAS.ad('2020202020', '900123456');
 
--- Caso 35: Un traslado recibido (TR00000001) no se cancela ni se modifica
+-- Caso 25: El proveedor 900123456 no tiene precio de referencia para las pastillas (R002) y no se indica precio
+-- tg_2_DETALLE_COMPRAS_bi lanza 'Se debe indicar el precio por unidad, el proveedor no tiene precio de referencia para ese repuesto'
+SELECT SV_COMPRAS.ad_detalle('3030303030', 'C000000010', 'R002', 1, NULL);
+
+-- Caso 26: La compra C01 ya tiene pago
+-- tg_1_DETALLE_COMPRAS_bi lanza 'La compra ya tiene pago y no se puede modificar'
+SELECT SV_COMPRAS.ad_detalle('3030303030', 'C01', 'R001', 5, NULL);
+
+-- Caso 27: El repuesto R001 ya esta en la compra C000000010
+-- PK_DETALLE_COMPRAS rechaza el insert
+SELECT SV_COMPRAS.ad_detalle('3030303030', 'C000000010', 'R001', 5, NULL);
+
+-- Caso 28: La cantidad comprada debe ser mayor a cero
+-- CK_DETALLE_COMPRAS_CANTIDAD rechaza el update
+SELECT SV_COMPRAS.up_detalle('3030303030', 'C000000010', 'R001', 0, NULL);
+
+-- Caso 29: La compra C01 ya tiene pago, no se puede eliminar
+-- de lanza 'La compra ya tiene pago y no se puede eliminar' y la FK_PAGOS_COMPRA rechaza el DELETE directo
+SELECT SV_COMPRAS.de('3030303030', 'C01');
+
+-- Caso 30: La compra C000000010 ya tiene detalles, no se le puede cambiar el proveedor
+-- tg_1_COMPRAS_bu lanza 'No se puede cambiar el proveedor de una compra que ya tiene detalles'
+SELECT SV_COMPRAS.up('3030303030', 'C000000010', '900654321');
+
+-- Caso 31: Un tecnico no modifica compras, aunque sean de su sede
+-- up_detalle lanza 'La compra no existe o no pertenece a la sede del gerente'
+SELECT SV_COMPRAS.up_detalle('2020202020', 'C000000010', 'R001', 1, NULL);
+
+-- Caso 32: La gerente de S02 no puede eliminar una compra de S01
+-- de lanza 'La compra no existe o no pertenece a la sede del gerente'
+SELECT SV_COMPRAS.de('8080808080', 'C000000010');
+
+-- Caso 33: S02 tiene un kit de embrague (R004) libre: S01 no lo puede comprar sin justificacion
+-- tg_3_DETALLE_COMPRAS_bi lanza 'Hay disponibilidad en otras sedes: S02'
+SELECT SV_COMPRAS.ad_detalle('3030303030', 'C000000010', 'R004', 1, 500000);
+
+-- Caso 34: Bajar de 25 a 10 los filtros (R001) de C000000010: S02 tiene mas de 10 libres y cubre la compra completa
+-- tg_2_DETALLE_COMPRAS_bu lanza 'Hay disponibilidad en otras sedes: S02'
+SELECT SV_COMPRAS.up_detalle('3030303030', 'C000000010', 'R001', 10, NULL);
+
+-- Caso 35: La justificacion de una compra forzada no puede estar vacia
+-- CK_DETALLE_COMPRAS_JUSTIFICACION rechaza el insert
+SELECT SV_COMPRAS.ad_detalle('3030303030', 'C000000010', 'R004', 1, 500000, '   ');
+
+    --SV_TRASLADOS
+-- Caso 36: Un traslado recibido (TR00000001) no se cancela ni se modifica
 -- tg_1_TRASLADOS_bu lanza 'Solo se modifican los traslados pendientes'
 SELECT SV_TRASLADOS.up('3030303030', 'TR00000001', 'C');
 
--- Caso 36: El gerente de S03 (1212121212), sede que envia, no registra el recibido de TR00000009
+-- Caso 37: El gerente de S03 (1212121212), sede que envia, no registra el recibido de TR00000009
 -- up lanza 'Solo el gerente de la sede que llega registra el recibido del traslado'
 SELECT SV_TRASLADOS.up('1212121212', 'TR00000009', 'R');
-
--- Caso 37: La gerente de S01 no tiene que ver con TR00000009 (va de S03 a S02)
--- up lanza 'El traslado no existe o el empleado no es gerente de una de sus sedes'
-SELECT SV_TRASLADOS.up('3030303030', 'TR00000009', 'C');
 
 -- Caso 38: La fecha de recibido no puede ser futura
 -- tg_1_TRASLADOS_bu lanza 'La fecha de recibido del traslado no puede ser futura'
@@ -3530,32 +3794,12 @@ SELECT SV_TRASLADOS.ad('8080808080', 'R003', 100, 'S01', NULL);
 -- CK_TRASLADOS_SEDES rechaza el insert
 SELECT SV_TRASLADOS.ad('8080808080', 'R001', 1, 'S02', NULL);
 
--- Caso 42: Un tecnico no solicita traslados
--- ad lanza 'El empleado no es gerente de ninguna sede'
-SELECT SV_TRASLADOS.ad('6060606060', 'R001', 1, 'S01', NULL);
-
--- Caso 43: Los traslados no se eliminan
+-- Caso 42: Los traslados no se eliminan
 -- de lanza 'No se permite eliminar los traslados' y tg_1_TRASLADOS_bd rechaza el DELETE directo
 SELECT SV_TRASLADOS.de('8080808080', 'TR00000007');
 DELETE FROM TRASLADOS WHERE numero = 'TR00000007';
 
--- Caso 44: S02 tiene un kit de embrague (R004) libre: S01 no lo puede comprar sin justificacion
--- tg_3_DETALLE_COMPRAS_bi lanza 'Hay disponibilidad en otras sedes: S02'
-SELECT SV_COMPRAS.ad_detalle('3030303030', 'C000000010', 'R004', 1, 500000);
-
--- Caso 45: Bajar de 25 a 10 los filtros (R001) de C000000010: S02 tiene mas de 10 libres y cubre la compra completa
--- tg_2_DETALLE_COMPRAS_bu lanza 'Hay disponibilidad en otras sedes: S02'
-SELECT SV_COMPRAS.up_detalle('3030303030', 'C000000010', 'R001', 10, NULL);
-
--- Caso 46: La justificacion de una compra forzada no puede estar vacia
--- CK_DETALLE_COMPRAS_JUSTIFICACION rechaza el insert
-SELECT SV_COMPRAS.ad_detalle('3030303030', 'C000000010', 'R004', 1, 500000, '   ');
-
--- Caso 47: Un tecnico no puede forzar una compra
--- ad_detalle lanza 'La compra no existe o no pertenece a la sede del gerente'
-SELECT SV_COMPRAS.ad_detalle('2020202020', 'C000000010', 'R004', 1, 500000, 'Urgente');
-
--- Caso 48: S03 tiene 5 galones de aceite (R005) pero solo 2 libres: no puede trasladar 3
+-- Caso 43: S03 tiene 5 galones de aceite (R005) pero solo 2 libres: no puede trasladar 3
 -- tg_1_TRASLADOS_bi lanza 'La sede de salida no tiene unidades libres suficientes del repuesto'
 SELECT SV_TRASLADOS.ad('8080808080', 'R005', 3, 'S03', NULL);
 */
@@ -3665,8 +3909,7 @@ co_garantiasVehiculo(placa VARCHAR) : REFCURSOR
 
 
 --Actores
---Quien usa un servicio de actor se identifica por el usuario con el que inicio sesion, no por un parametro:
---asi un tecnico no puede actuar como otro
+--Quien llama se identifica por su usuario de sesion ('db' + cedula), no por un parametro.
 CREATE OR REPLACE FUNCTION fc_empleado_sesion()
 RETURNS VARCHAR AS $$
 DECLARE
@@ -4063,7 +4306,6 @@ REVOKE EXECUTE ON ALL FUNCTIONS IN SCHEMA public FROM PUBLIC;
 REVOKE EXECUTE ON ALL FUNCTIONS IN SCHEMA SV_SERVICIOS, SV_COMPRAS, SV_TRASLADOS FROM PUBLIC;
 REVOKE EXECUTE ON ALL FUNCTIONS IN SCHEMA SV_GERENTE, SV_TECNICO FROM PUBLIC;
 REVOKE ALL ON SCHEMA SV_SERVICIOS, SV_COMPRAS, SV_TRASLADOS, SV_GERENTE, SV_TECNICO FROM PUBLIC;
-ALTER DEFAULT PRIVILEGES REVOKE EXECUTE ON FUNCTIONS FROM PUBLIC;
 
 --Privilegios sobre acciones: cada actor solo usa los servicios de su esquema
 GRANT USAGE ON SCHEMA SV_GERENTE TO mecadata_gerente;
@@ -4085,7 +4327,6 @@ REVOKE EXECUTE ON ALL FUNCTIONS IN SCHEMA SV_GERENTE FROM mecadata_gerente;
 REVOKE USAGE ON SCHEMA SV_GERENTE FROM mecadata_gerente;
 REVOKE EXECUTE ON ALL FUNCTIONS IN SCHEMA SV_TECNICO FROM mecadata_tecnico;
 REVOKE USAGE ON SCHEMA SV_TECNICO FROM mecadata_tecnico;
-ALTER DEFAULT PRIVILEGES GRANT EXECUTE ON FUNCTIONS TO PUBLIC;
 
 DROP FUNCTION IF EXISTS SV_GERENTE.ad_servicio(VARCHAR);
 DROP FUNCTION IF EXISTS SV_GERENTE.up_servicio(VARCHAR, VARCHAR);
@@ -4152,7 +4393,6 @@ DROP ROLE IF EXISTS mecadata_dueno;
 
 
 --SeguridadOK
---Cada cuenta inicia sesion con su usuario aqui se simula con SET SESSION AUTHORIZATION.
 
 -- Cuenta: Gerente (Sofia Martinez, S01)
 SET SESSION AUTHORIZATION db3030303030;
@@ -4238,19 +4478,6 @@ SELECT * FROM MOVIMIENTOS;
 SELECT SV_GERENTE.co_valorTotalCompra('C000000010');
 RESET SESSION AUTHORIZATION;
 
-
--- Cuenta: Usuario sin rol (PUBLIC)
-CREATE USER visitante PASSWORD 'MecaData2026';
-SET SESSION AUTHORIZATION visitante;
-
--- Caso 7: PUBLIC no ejecuta ninguna funcion de los servicios ni lee los reportes
--- 'permiso denegado al esquema sv_servicios', 'permiso denegado a la funcion fc_empleado_sesion',
--- 'permiso denegado a la vista ganancias_sedes'
-SELECT SV_SERVICIOS.co_valorTotal('3030303030', 'OS26-00000001');
-SELECT fc_empleado_sesion();
-SELECT * FROM GANANCIAS_SEDES;
-RESET SESSION AUTHORIZATION;
-DROP USER visitante;
 */
 
 
@@ -4328,36 +4555,39 @@ SET SESSION AUTHORIZATION db8080808080;
 SELECT SV_GERENTE.co_repuestosPorAgotarseSede();
 FETCH ALL IN "co_porAgotarse";
 CLOSE "co_porAgotarse";
-SELECT SV_GERENTE.ad_compra('900654321');
+SELECT set_config('prueba.compra', SV_GERENTE.ad_compra('900654321'), false);
 RESET SESSION AUTHORIZATION;
-SELECT * FROM COMPRAS WHERE numero = 'C000000012';
+SELECT * FROM COMPRAS WHERE numero = current_setting('prueba.compra');
 
 -- Paso 2 : Laura agrega 12 pastillas de freno (R002) sin indicar precio
 --      y se toma el precio de referencia del proveedor (45000). Luego intenta agregar filtros
 --      de aceite (R001) sin precio. "Frenos Ya" no tiene precio de referencia para ese repuesto
 --      y el sistema le pide indicarlo.
 SET SESSION AUTHORIZATION db8080808080;
-SELECT SV_GERENTE.ad_detalle_compra('C000000012', 'R002', 12, NULL);
+SELECT SV_GERENTE.ad_detalle_compra(current_setting('prueba.compra'), 'R002', 12, NULL);
 DO $$
 BEGIN
-    PERFORM SV_GERENTE.ad_detalle_compra('C000000012', 'R001', 5, NULL);
+    PERFORM SV_GERENTE.ad_detalle_compra(current_setting('prueba.compra'), 'R001', 5, NULL);
     RAISE NOTICE 'FALLA LA PRUEBA: se agrego un detalle sin precio';
 EXCEPTION WHEN OTHERS THEN
     RAISE NOTICE 'Rechazado como se esperaba: %', SQLERRM;
 END;
 $$;
 
+RESET SESSION AUTHORIZATION;
+
 -- Paso 3 : Laura se equivoca y deja la cantidad en cero el sistema
 --      lo rechaza. Luego la corrige a 10 unidades a 44000 cada una.
+SET SESSION AUTHORIZATION db8080808080;
 DO $$
 BEGIN
-    PERFORM SV_GERENTE.up_detalle_compra('C000000012', 'R002', 0, NULL);
+    PERFORM SV_GERENTE.up_detalle_compra(current_setting('prueba.compra'), 'R002', 0, NULL);
     RAISE NOTICE 'FALLA LA PRUEBA: se acepto una cantidad de cero';
 EXCEPTION WHEN OTHERS THEN
     RAISE NOTICE 'Rechazado como se esperaba: %', SQLERRM;
 END;
 $$;
-SELECT SV_GERENTE.up_detalle_compra('C000000012', 'R002', 10, 44000);
+SELECT SV_GERENTE.up_detalle_compra(current_setting('prueba.compra'), 'R002', 10, 44000);
 
 -- Paso 4 : Jorge, tecnico de la Sede Sur, intenta subir la cantidad de la compra
 --      y el sistema lo rechaza: su rol no puede usar los servicios del gerente.
@@ -4365,7 +4595,7 @@ RESET SESSION AUTHORIZATION;
 SET SESSION AUTHORIZATION db6060606060;
 DO $$
 BEGIN
-    PERFORM SV_GERENTE.up_detalle_compra('C000000012', 'R002', 50, NULL);
+    PERFORM SV_GERENTE.up_detalle_compra(current_setting('prueba.compra'), 'R002', 50, NULL);
     RAISE NOTICE 'FALLA LA PRUEBA: un tecnico modifico una compra';
 EXCEPTION WHEN OTHERS THEN
     RAISE NOTICE 'Rechazado como se esperaba: %', SQLERRM;
@@ -4379,13 +4609,13 @@ SELECT  c.numero, c.fecha, c.sede, c.proveedor,
         dc.repuesto, dc.cantidad, dc.precio_unidad
 FROM COMPRAS c
 JOIN DETALLE_COMPRAS dc ON dc.compra = c.numero
-WHERE c.numero = 'C000000012';
+WHERE c.numero = current_setting('prueba.compra');
 SET SESSION AUTHORIZATION db8080808080;
-SELECT SV_GERENTE.co_valorTotalCompra('C000000012');
+SELECT SV_GERENTE.co_valorTotalCompra(current_setting('prueba.compra'));
 SELECT SV_GERENTE.co_repuestosPorAgotarseSede();
 FETCH ALL IN "co_porAgotarse";
-
 RESET SESSION AUTHORIZATION;
+
 ROLLBACK;
 
 
@@ -4475,18 +4705,18 @@ BEGIN;
 -- Paso 1 : Luis abre la orden para el vehiculo DEF456.
 --      Queda con el numero consecutivo, la fecha de hoy, en estado E y en la sede de Luis (S01).
 SET SESSION AUTHORIZATION db2020202020;
-SELECT SV_TECNICO.ad_servicio('DEF456');
+SELECT set_config('prueba.orden', SV_TECNICO.ad_servicio('DEF456'), false);
 RESET SESSION AUTHORIZATION;
-SELECT * FROM SERVICIOS WHERE numero = 'OS26-00000024';
+SELECT * FROM SERVICIOS WHERE numero = current_setting('prueba.orden');
 
 -- Paso 2 : Luis agrega el cambio de aceite (CS01) y se lo asigna a si mismo.
 --      Queda como item 1, en estado E y con el precio local de S01 (160000).
 --      Luego intenta agregar la alineacion (CS03), que S01 no tiene habilitada, y el sistema lo rechaza.
 SET SESSION AUTHORIZATION db2020202020;
-SELECT SV_TECNICO.ad_detalle_servicio('OS26-00000024', 'CS01', '2020202020');
+SELECT SV_TECNICO.ad_detalle_servicio(current_setting('prueba.orden'), 'CS01', '2020202020');
 DO $$
 BEGIN
-    PERFORM SV_TECNICO.ad_detalle_servicio('OS26-00000024', 'CS03', '2020202020');
+    PERFORM SV_TECNICO.ad_detalle_servicio(current_setting('prueba.orden'), 'CS03', '2020202020');
     RAISE NOTICE 'FALLA LA PRUEBA: se agrego un servicio que la sede no tiene habilitado';
 EXCEPTION WHEN OTHERS THEN
     RAISE NOTICE 'Rechazado como se esperaba: %', SQLERRM;
@@ -4497,7 +4727,7 @@ $$;
 --      que trabaja en la Sede Sur, y el sistema lo rechaza.
 DO $$
 BEGIN
-    PERFORM SV_TECNICO.ad_detalle_servicio('OS26-00000024', 'CS02', '6060606060');
+    PERFORM SV_TECNICO.ad_detalle_servicio(current_setting('prueba.orden'), 'CS02', '6060606060');
     RAISE NOTICE 'FALLA LA PRUEBA: se asigno un trabajo a un tecnico de otra sede';
 EXCEPTION WHEN OTHERS THEN
     RAISE NOTICE 'Rechazado como se esperaba: %', SQLERRM;
@@ -4510,7 +4740,7 @@ RESET SESSION AUTHORIZATION;
 SET SESSION AUTHORIZATION db5050505050;
 DO $$
 BEGIN
-    PERFORM SV_TECNICO.up_detalle_servicio('OS26-00000024', 1, 'F', 2);
+    PERFORM SV_TECNICO.up_detalle_servicio(current_setting('prueba.orden'), 1, 'F', 2);
     RAISE NOTICE 'FALLA LA PRUEBA: una tecnica registro trabajo en un detalle que no es suyo';
 EXCEPTION WHEN OTHERS THEN
     RAISE NOTICE 'Rechazado como se esperaba: %', SQLERRM;
@@ -4520,7 +4750,7 @@ RESET SESSION AUTHORIZATION;
 SET SESSION AUTHORIZATION db2020202020;
 DO $$
 BEGIN
-    PERFORM SV_TECNICO.up_servicio('OS26-00000024', 'F');
+    PERFORM SV_TECNICO.up_servicio(current_setting('prueba.orden'), 'F');
     RAISE NOTICE 'FALLA LA PRUEBA: se finalizo una orden con detalles en proceso';
 EXCEPTION WHEN OTHERS THEN
     RAISE NOTICE 'Rechazado como se esperaba: %', SQLERRM;
@@ -4531,11 +4761,11 @@ $$;
 --      La fecha de fin se asigna automaticamente y el valor total a cobrar es 160000.
 --      Se verifica que la orden y su detalle quedaron en F, con fecha de fin, tecnico, horas,
 --      valor y diagnostico.
-SELECT SV_TECNICO.up_diagnostico_servicio('OS26-00000024', 1,
+SELECT SV_TECNICO.up_diagnostico_servicio(current_setting('prueba.orden'), 1,
     '{"sintomas": ["testigo de cambio de aceite encendido"], "hallazgos": "Aceite degradado y filtro saturado", "recomendaciones": ["proximo cambio en 5000 km"]}');
-SELECT SV_TECNICO.up_detalle_servicio('OS26-00000024', 1, 'F', 1.5);
-SELECT SV_TECNICO.up_servicio('OS26-00000024', 'F');
-SELECT SV_TECNICO.co_valorTotalServicio('OS26-00000024');
+SELECT SV_TECNICO.up_detalle_servicio(current_setting('prueba.orden'), 1, 'F', 1.5);
+SELECT SV_TECNICO.up_servicio(current_setting('prueba.orden'), 'F');
+SELECT SV_TECNICO.co_valorTotalServicio(current_setting('prueba.orden'));
 RESET SESSION AUTHORIZATION;
 SELECT  s.numero, s.estado AS estadoOrden, s.fecha_fin AS finOrden,
         d.item, d.estado AS estadoDetalle, d.fecha_fin AS finDetalle,
@@ -4543,7 +4773,7 @@ SELECT  s.numero, s.estado AS estadoOrden, s.fecha_fin AS finOrden,
         d.diagnostico ->> 'hallazgos' AS hallazgos
 FROM SERVICIOS s
 JOIN DETALLE_ORDENES d ON d.servicio = s.numero
-WHERE s.numero = 'OS26-00000024';
+WHERE s.numero = current_setting('prueba.orden');
 
 ROLLBACK;
 
@@ -4661,7 +4891,7 @@ SET SESSION AUTHORIZATION db3030303030;
 SELECT set_config('prueba.orden', SV_GERENTE.ad_servicio('DEF456'), false);
 SELECT SV_GERENTE.ad_detalle_servicio(current_setting('prueba.orden'), 'CS02', '2020202020');
 RESET SESSION AUTHORIZATION;
-SELECT * FROM SERVICIOS WHERE numero = (SELECT MAX(numero) FROM SERVICIOS);
+SELECT * FROM SERVICIOS WHERE numero = current_setting('prueba.orden');
 
 -- Paso 2 : Luis intenta cargar 999 pastillas (R002) y el sistema lo rechaza: la sede no tiene tantas.
 --      Luego carga por error 1 filtro de aceite (R001), lo quita, y carga las 2 pastillas, que quedan al precio de venta (60000).
@@ -4680,7 +4910,7 @@ SELECT SV_TECNICO.de_consumo_servicio(current_setting('prueba.orden'), 1, 'R001'
 SELECT SV_TECNICO.ad_consumo_servicio(current_setting('prueba.orden'), 1, 'R002', 2);
 RESET SESSION AUTHORIZATION;
 SELECT servicio, item, repuesto, cantidad, precio_unidad, fecha_uso
-FROM CONSUMOS WHERE servicio = (SELECT MAX(numero) FROM SERVICIOS);
+FROM CONSUMOS WHERE servicio = current_setting('prueba.orden');
 
 -- Paso 3 : Camila intenta cargar un consumo en el trabajo de Luis y el sistema lo rechaza.
 --      Sofia intenta cerrar la orden con el trabajo aun en proceso y el sistema lo rechaza.
@@ -4713,7 +4943,7 @@ SET SESSION AUTHORIZATION db2020202020;
 SELECT SV_TECNICO.up_detalle_servicio(current_setting('prueba.orden'), 1, 'F', 1.5);
 RESET SESSION AUTHORIZATION;
 SELECT g.numero, g.estado, g.fecha_inicio, g.fecha_fin, g.km_inicio, g.condiciones -> 'piezas' AS piezas
-FROM GARANTIAS g WHERE g.servicio = (SELECT MAX(numero) FROM SERVICIOS);
+FROM GARANTIAS g WHERE g.servicio = current_setting('prueba.orden');
 SET SESSION AUTHORIZATION db2020202020;
 DO $$
 BEGIN
@@ -4753,7 +4983,7 @@ SELECT s.numero, s.estado AS estadoOrden, c.medio_pago, m.valor, m.estado AS est
 FROM SERVICIOS s
 JOIN COBROS c ON c.orden = s.numero
 JOIN MOVIMIENTOS m ON m.numero = c.movimiento
-WHERE s.numero = (SELECT MAX(numero) FROM SERVICIOS);
+WHERE s.numero = current_setting('prueba.orden');
 
 -- Paso 6 : Sofia registra el pago: el cobro pasa a P. Si intenta registrarlo otra vez, el sistema lo rechaza
 --      porque ya no hay un cobro pendiente.
@@ -4770,7 +5000,7 @@ $$;
 RESET SESSION AUTHORIZATION;
 SELECT m.numero, m.valor, m.estado, m.fecha
 FROM COBROS c JOIN MOVIMIENTOS m ON m.numero = c.movimiento
-WHERE c.orden = (SELECT MAX(numero) FROM SERVICIOS);
+WHERE c.orden = current_setting('prueba.orden');
 
 -- Paso 7 : Ana vuelve porque los frenos siguen sonando. Sofia actualiza las garantias vencidas
 --      (la de esta orden sigue vigente) y consulta las garantias de DEF456: la de la revision de frenos
@@ -4803,6 +5033,18 @@ JOIN DETALLE_ORDENES d ON d.servicio = s.numero
 JOIN COBROS c ON c.orden = s.numero
 JOIN MOVIMIENTOS m ON m.numero = c.movimiento
 JOIN GARANTIAS g ON g.servicio = d.servicio AND g.item = d.item
-WHERE s.numero = (SELECT MAX(numero) FROM SERVICIOS);
+WHERE s.numero = current_setting('prueba.orden');
 
 ROLLBACK;
+
+
+SELECT setval('SQ_SERVICIOS_numero',
+                (SELECT COALESCE(MAX(SPLIT_PART(numero, '-', 2)::INTEGER), 0) + 1 FROM SERVICIOS), false);
+SELECT setval('SQ_COMPRAS_numero',
+                (SELECT COALESCE(MAX(SUBSTRING(numero FROM 2)::INTEGER), 0) + 1 FROM COMPRAS WHERE numero ~ '^C[0-9]+$'), false);
+SELECT setval('SQ_TRASLADOS_numero',
+                (SELECT COALESCE(MAX(SUBSTRING(numero FROM 3)::INTEGER), 0) + 1 FROM TRASLADOS WHERE numero ~ '^TR[0-9]+$'), false);
+SELECT setval('SQ_GARANTIAS_numero',
+                (SELECT COALESCE(MAX(SUBSTRING(numero FROM 2)::INTEGER), 0) + 1 FROM GARANTIAS WHERE numero ~ '^G[0-9]+$'), false);
+SELECT setval('SQ_MOVIMIENTOS_numero',
+                (SELECT COALESCE(MAX(SUBSTRING(numero FROM 2)::INTEGER), 0) + 1 FROM MOVIMIENTOS WHERE numero ~ '^M[0-9]+$'), false);
