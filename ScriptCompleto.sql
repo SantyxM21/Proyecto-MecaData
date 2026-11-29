@@ -1690,7 +1690,7 @@ SELECT  g.numero AS garantia, s.numero AS orden, s.sede AS sede, v.placa AS plac
             AND (g.condiciones->'cobertura'->>'km' IS NULL
                 OR v.kilometraje <= g.km_inicio + (g.condiciones->'cobertura'->>'km')::INTEGER)) AS cubre_hoy,
 
-        g.km_inicio + (g.condiciones->'cobertura'->>'km')::INTEGER AS mk_maximo
+        g.km_inicio + (g.condiciones->'cobertura'->>'km')::INTEGER AS km_maximo
 FROM GARANTIAS g
 JOIN DETALLE_ORDENES d ON d.servicio = g.servicio AND d.item = g.item
 JOIN SERVICIOS s ON s.numero = g.servicio
@@ -2849,7 +2849,7 @@ DECLARE
 BEGIN
     OPEN cur FOR
         SELECT  cg.garantia, cg.orden, cg.servicio_cubierto, cg.descripcion, cg.hasta,
-                cg.cobertura_km, cg.mk_maximo, cg.km_actual, cg.piezas_cubiertas, cg.exclusiones, cg.cubre_hoy
+                cg.cobertura_km, cg.km_maximo, cg.km_actual, cg.piezas_cubiertas, cg.exclusiones, cg.cubre_hoy
         FROM COBERTURA_GARANTIAS cg
         WHERE cg.placa = co_garantias.placa
         ORDER BY cg.hasta ASC;
