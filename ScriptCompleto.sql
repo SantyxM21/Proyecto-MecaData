@@ -1,4 +1,4 @@
--- Active: 1794835289835@@granate.is.escuelaing.edu.co@5432@db1000107428@public
+-- Active: 1792113215779@@127.0.0.1@5432@postgres
 --Dominios
 CREATE DOMAIN T_PLACA AS VARCHAR(6)
     CHECK (VALUE ~ '^[A-Z]{3}[0-9]{3}$');
@@ -238,7 +238,6 @@ ALTER TABLE CATALOGO_SERVICIOS ADD CONSTRAINT CK_CATALOGO_SERVICIOS_TIEMPO_MEDIO
 --Estructura de la garantia: objeto con descripcion (texto no vacio), cobertura
 --(objeto con meses [numero mayor que 0] y km [nulo o numero mayor que 0])
 --y exclusiones (arreglo de textos). No se admiten otras llaves en ningun nivel.
---En un CHECK no hay subconsultas: cada elemento de un arreglo o llave se revisa con jsonpath
 --(jsonb_path_exists con silent = true para que no falle si el JSON no es un objeto).
 --COALESCE(..., FALSE): si una parte da NULL (llave ausente) el CHECK daria NULL y pasaria.
 ALTER TABLE CATALOGO_SERVICIOS ADD CONSTRAINT CK_CATALOGO_SERVICIOS_GARANTIA
@@ -273,7 +272,6 @@ ALTER TABLE DETALLE_ORDENES ADD CONSTRAINT CK_DETALLE_ORDENES_HORAS_TRABAJADAS
 
 --Estructura del diagnostico: objeto con sintomas (arreglo no vacio de textos), hallazgos (texto)
 --y, opcionalmente recomendaciones (arreglo de textos). No se admiten otras llaves.
---En un CHECK no hay subconsultas: cada elemento de un arreglo se revisa con jsonpath
 --(jsonb_path_exists con silent = true para que no falle si el JSON no es un objeto).
 --COALESCE(..., FALSE): si una parte da NULL (llave ausente) el CHECK daria NULL y pasaria.
 ALTER TABLE DETALLE_ORDENES ADD CONSTRAINT CK_DETALLE_ORDENES_DIAGNOSTICO
@@ -317,7 +315,6 @@ ALTER TABLE GARANTIAS ADD CONSTRAINT CK_GARANTIAS_KM_INICIO
 --Estructura de las condiciones: objeto con descripcion (texto no vacio), cobertura
 --(objeto con meses [numero mayor que 0] y km [nulo o numero mayor que 0]), piezas
 --(arreglo de textos) y exclusiones (arreglo de textos). No se admiten otras llaves en ningun nivel.
---En un CHECK no hay subconsultas: cada elemento de un arreglo o llave se revisa con jsonpath
 --(jsonb_path_exists con silent = true para que no falle si el JSON no es un objeto).
 --COALESCE(..., FALSE): si una parte da NULL (llave ausente) el CHECK daria NULL y pasaria.
 ALTER TABLE GARANTIAS ADD CONSTRAINT CK_GARANTIAS_CONDICIONES
@@ -2548,7 +2545,6 @@ WHERE e.persona = '3030303030' AND e.cargo = 'G'
 ORDER BY ra.cantidadDisponible ASC;
 
     -- Sintomas mas reportados por servicio del catalogo (dentro del JSON del diagnostico)
-    -- jsonb_array_elements_text abre el arreglo: una fila por cada sintoma
 SELECT  cs.nombre AS servicio,
         s.sintoma,
         COUNT(*) AS vecesReportado
@@ -2560,7 +2556,6 @@ GROUP BY cs.nombre, s.sintoma
 ORDER BY cs.nombre ASC, vecesReportado DESC;
 
     -- Diagnosticos de cada tecnico por mes
-    -- Aqui NO se abre el arreglo (repetiria filas y dañaria los promedios): se cuenta con jsonb_array_length
 SELECT  TO_CHAR(d.fecha_fin, 'YYYY-MM') AS mes,
         p.nombre,
         p.apellido,
@@ -2700,7 +2695,7 @@ WHERE g.servicio = det.servicio
     AND g.estado = 'V'
 ORDER BY g.fecha_inicio DESC;
 
-    -- Historial de diagnosticos de un vehiculo, devuelto como JSON (jsonb_build_object + jsonb_agg)
+    -- Historial de diagnosticos de un vehiculo
 SELECT  s.numero,
         s.fecha_inicio,
         jsonb_agg(jsonb_build_object('item', d.item,
@@ -2829,7 +2824,6 @@ $$ LANGUAGE plpgsql;
 
 
 --Agrega una recomendacion al diagnostico sin reescribir el JSON:
---jsonb_set reemplaza la llave recomendaciones por el arreglo actual (o [] si no hay) || la nueva.
 CREATE OR REPLACE FUNCTION SV_SERVICIOS.ad_recomendacion(tecnico VARCHAR, servicio VARCHAR, item INTEGER, recomendacion VARCHAR)
 RETURNS VOID AS $$
 BEGIN
@@ -2849,7 +2843,7 @@ END;
 $$ LANGUAGE plpgsql;
 
 
---Lo registra el tecnico del detalle o el gerente de la sede; solo el gerente indica el precio.
+--Lo registra el tecnico del detalle o el gerente de la sede solo el gerente indica el precio.
 CREATE OR REPLACE FUNCTION SV_SERVICIOS.ad_consumo(empleado VARCHAR, servicio VARCHAR, item INTEGER, repuesto VARCHAR, cantidad INTEGER, precio_unidad NUMERIC)
 RETURNS VOID AS $$
 DECLARE

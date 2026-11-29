@@ -20,7 +20,6 @@ ALTER TABLE CATALOGO_SERVICIOS ADD CONSTRAINT CK_CATALOGO_SERVICIOS_TIEMPO_MEDIO
 --Estructura de la garantia: objeto con descripcion (texto no vacio), cobertura
 --(objeto con meses [numero mayor que 0] y km [nulo o numero mayor que 0])
 --y exclusiones (arreglo de textos). No se admiten otras llaves en ningun nivel.
---En un CHECK no hay subconsultas: cada elemento de un arreglo o llave se revisa con jsonpath
 --(jsonb_path_exists con silent = true para que no falle si el JSON no es un objeto).
 --COALESCE(..., FALSE): si una parte da NULL (llave ausente) el CHECK daria NULL y pasaria.
 ALTER TABLE CATALOGO_SERVICIOS ADD CONSTRAINT CK_CATALOGO_SERVICIOS_GARANTIA
@@ -55,7 +54,6 @@ ALTER TABLE DETALLE_ORDENES ADD CONSTRAINT CK_DETALLE_ORDENES_HORAS_TRABAJADAS
 
 --Estructura del diagnostico: objeto con sintomas (arreglo no vacio de textos), hallazgos (texto)
 --y, opcionalmente recomendaciones (arreglo de textos). No se admiten otras llaves.
---En un CHECK no hay subconsultas: cada elemento de un arreglo se revisa con jsonpath
 --(jsonb_path_exists con silent = true para que no falle si el JSON no es un objeto).
 --COALESCE(..., FALSE): si una parte da NULL (llave ausente) el CHECK daria NULL y pasaria.
 ALTER TABLE DETALLE_ORDENES ADD CONSTRAINT CK_DETALLE_ORDENES_DIAGNOSTICO
@@ -99,7 +97,6 @@ ALTER TABLE GARANTIAS ADD CONSTRAINT CK_GARANTIAS_KM_INICIO
 --Estructura de las condiciones: objeto con descripcion (texto no vacio), cobertura
 --(objeto con meses [numero mayor que 0] y km [nulo o numero mayor que 0]), piezas
 --(arreglo de textos) y exclusiones (arreglo de textos). No se admiten otras llaves en ningun nivel.
---En un CHECK no hay subconsultas: cada elemento de un arreglo o llave se revisa con jsonpath
 --(jsonb_path_exists con silent = true para que no falle si el JSON no es un objeto).
 --COALESCE(..., FALSE): si una parte da NULL (llave ausente) el CHECK daria NULL y pasaria.
 ALTER TABLE GARANTIAS ADD CONSTRAINT CK_GARANTIAS_CONDICIONES

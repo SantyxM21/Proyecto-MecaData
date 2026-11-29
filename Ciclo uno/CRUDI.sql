@@ -98,7 +98,6 @@ $$ LANGUAGE plpgsql;
 
 
 --Agrega una recomendacion al diagnostico sin reescribir el JSON:
---jsonb_set reemplaza la llave recomendaciones por el arreglo actual (o [] si no hay) || la nueva.
 CREATE OR REPLACE FUNCTION SV_SERVICIOS.ad_recomendacion(tecnico VARCHAR, servicio VARCHAR, item INTEGER, recomendacion VARCHAR)
 RETURNS VOID AS $$
 BEGIN
@@ -118,7 +117,7 @@ END;
 $$ LANGUAGE plpgsql;
 
 
---Lo registra el tecnico del detalle o el gerente de la sede; solo el gerente indica el precio.
+--Lo registra el tecnico del detalle o el gerente de la sede solo el gerente indica el precio.
 CREATE OR REPLACE FUNCTION SV_SERVICIOS.ad_consumo(empleado VARCHAR, servicio VARCHAR, item INTEGER, repuesto VARCHAR, cantidad INTEGER, precio_unidad NUMERIC)
 RETURNS VOID AS $$
 DECLARE

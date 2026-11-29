@@ -48,7 +48,6 @@ WHERE e.persona = '3030303030' AND e.cargo = 'G'
 ORDER BY ra.cantidadDisponible ASC;
 
     -- Sintomas mas reportados por servicio del catalogo (dentro del JSON del diagnostico)
-    -- jsonb_array_elements_text abre el arreglo: una fila por cada sintoma
 SELECT  cs.nombre AS servicio,
         s.sintoma,
         COUNT(*) AS vecesReportado
@@ -60,7 +59,6 @@ GROUP BY cs.nombre, s.sintoma
 ORDER BY cs.nombre ASC, vecesReportado DESC;
 
     -- Diagnosticos de cada tecnico por mes
-    -- Aqui NO se abre el arreglo (repetiria filas y dañaria los promedios): se cuenta con jsonb_array_length
 SELECT  TO_CHAR(d.fecha_fin, 'YYYY-MM') AS mes,
         p.nombre,
         p.apellido,
@@ -200,7 +198,7 @@ WHERE g.servicio = det.servicio
     AND g.estado = 'V'
 ORDER BY g.fecha_inicio DESC;
 
-    -- Historial de diagnosticos de un vehiculo, devuelto como JSON (jsonb_build_object + jsonb_agg)
+    -- Historial de diagnosticos de un vehiculo
 SELECT  s.numero,
         s.fecha_inicio,
         jsonb_agg(jsonb_build_object('item', d.item,
