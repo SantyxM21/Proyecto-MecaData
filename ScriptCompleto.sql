@@ -185,6 +185,13 @@ CREATE TABLE DETALLE_COMPRAS(
     cantidad INTEGER NOT NULL,
     precio_unidad T_MONEDA NOT NULL,
     compra VARCHAR(10) NOT NULL,
+    repuesto VARCHAR(20) NOT NULL,
+    justificacion VARCHAR(200)
+);
+
+CREATE TABLE REQUERIMIENTOS(
+    cantidad INTEGER NOT NULL,
+    catalogo_servicio VARCHAR(10) NOT NULL,
     repuesto VARCHAR(20) NOT NULL
 );
 
@@ -298,6 +305,12 @@ ALTER TABLE REPUESTOS ADD CONSTRAINT CK_REPUESTOS_PRECIO_VENTA
 ALTER TABLE DETALLE_COMPRAS ADD CONSTRAINT CK_DETALLE_COMPRAS_CANTIDAD
     CHECK (cantidad > 0);
 
+ALTER TABLE DETALLE_COMPRAS ADD CONSTRAINT CK_DETALLE_COMPRAS_JUSTIFICACION
+    CHECK (justificacion IS NULL OR TRIM(justificacion) <> '');
+
+ALTER TABLE REQUERIMIENTOS ADD CONSTRAINT CK_REQUERIMIENTOS_CANTIDAD
+    CHECK (cantidad > 0);
+
 ALTER TABLE GARANTIAS ADD CONSTRAINT CK_GARANTIAS_KM_INICIO 
     CHECK (km_inicio >= 0);
 
@@ -388,6 +401,9 @@ ALTER TABLE COMPRAS ADD CONSTRAINT PK_COMPRAS
 
 ALTER TABLE DETALLE_COMPRAS ADD CONSTRAINT PK_DETALLE_COMPRAS
     PRIMARY KEY (compra, repuesto);
+
+ALTER TABLE REQUERIMIENTOS ADD CONSTRAINT PK_REQUERIMIENTOS
+    PRIMARY KEY (catalogo_servicio, repuesto);
 
 ALTER TABLE MOVIMIENTOS ADD CONSTRAINT PK_MOVIMIENTOS
     PRIMARY KEY (numero);
@@ -511,6 +527,12 @@ ALTER TABLE PAGOS ADD CONSTRAINT FK_PAGOS_COMPRA
 ALTER TABLE TRASLADOS ADD CONSTRAINT FK_TRASLADOS_REPUESTO
     FOREIGN KEY (repuesto) REFERENCES REPUESTOS(serie);
 
+ALTER TABLE REQUERIMIENTOS ADD CONSTRAINT FK_REQUERIMIENTOS_CATALOGO_SERVICIO
+    FOREIGN KEY (catalogo_servicio) REFERENCES CATALOGO_SERVICIOS(codigo);
+
+ALTER TABLE REQUERIMIENTOS ADD CONSTRAINT FK_REQUERIMIENTOS_REPUESTO
+    FOREIGN KEY (repuesto) REFERENCES REPUESTOS(serie);
+
 
 
 
@@ -569,9 +591,15 @@ ALTER TABLE DETALLE_COMPRAS ADD CONSTRAINT FK_DETALLE_COMPRAS_COMPRA
     FOREIGN KEY (compra) REFERENCES COMPRAS(numero)
     ON DELETE CASCADE;
 
+ALTER TABLE REQUERIMIENTOS DROP CONSTRAINT FK_REQUERIMIENTOS_CATALOGO_SERVICIO;
+ALTER TABLE REQUERIMIENTOS ADD CONSTRAINT FK_REQUERIMIENTOS_CATALOGO_SERVICIO
+    FOREIGN KEY (catalogo_servicio) REFERENCES CATALOGO_SERVICIOS(codigo)
+    ON DELETE CASCADE;
+
 
 --XTablas
 /*
+DROP TABLE IF EXISTS REQUERIMIENTOS;
 DROP TABLE IF EXISTS PAGOS;
 DROP TABLE IF EXISTS COBROS;
 DROP TABLE IF EXISTS MOVIMIENTOS;
@@ -1100,6 +1128,62 @@ CREATE TRIGGER tg_2_DETALLE_COMPRAS_bi
     EXECUTE FUNCTION fc_tg_2_DETALLE_COMPRAS_bi();
 
 
+--No se compra un repuesto si otra sede puede trasladar toda la cantidad con sus unidades libres,
+--salvo que el gerente fuerce la compra indicando una justificacion.
+CREATE OR REPLACE FUNCTION fc_tg_3_DETALLE_COMPRAS_bi() RETURNS TRIGGER AS
+$$
+DECLARE
+    sedes TEXT;
+BEGIN
+    IF NEW.justificacion IS NULL THEN
+        SELECT string_agg(dt.sede, ', ' ORDER BY dt.sede) INTO sedes --función para unir valor a un solo texto eje: ('S02, S03')
+        FROM DISPONIBLES_TRASLADO dt
+        JOIN COMPRAS c ON c.numero = NEW.compra
+        WHERE dt.repuesto = NEW.repuesto AND dt.sede <> c.sede AND dt.libre >= NEW.cantidad;
+
+        IF sedes IS NOT NULL THEN
+            RAISE EXCEPTION 'Hay disponibilidad en otras sedes: %', sedes;
+        END IF;
+    END IF;
+
+    RETURN NEW;
+END;
+$$ LANGUAGE plpgsql;
+
+CREATE TRIGGER tg_3_DETALLE_COMPRAS_bi
+    BEFORE INSERT ON DETALLE_COMPRAS
+    FOR EACH ROW
+    EXECUTE FUNCTION fc_tg_3_DETALLE_COMPRAS_bi();
+
+
+--Un detalle sin justificacion ya paso la regla al agregarse: se puede modificar libremente, salvo que su nueva
+--cantidad total la pueda cubrir otra sede con sus unidades libres. Los detalles forzados no se revisan.
+CREATE OR REPLACE FUNCTION fc_tg_2_DETALLE_COMPRAS_bu() RETURNS TRIGGER AS
+$$
+DECLARE
+    sedes TEXT;
+BEGIN
+    IF NEW.cantidad IS DISTINCT FROM OLD.cantidad AND NEW.cantidad > 0 AND NEW.justificacion IS NULL THEN
+        SELECT string_agg(dt.sede, ', ' ORDER BY dt.sede) INTO sedes --función para unir valor a un solo texto eje: ('S02, S03')
+        FROM DISPONIBLES_TRASLADO dt
+        JOIN COMPRAS c ON c.numero = NEW.compra
+        WHERE dt.repuesto = NEW.repuesto AND dt.sede <> c.sede AND dt.libre >= NEW.cantidad;
+
+        IF sedes IS NOT NULL THEN
+            RAISE EXCEPTION 'Hay disponibilidad en otras sedes: %', sedes;
+        END IF;
+    END IF;
+
+    RETURN NEW;
+END;
+$$ LANGUAGE plpgsql;
+
+CREATE TRIGGER tg_2_DETALLE_COMPRAS_bu
+    BEFORE UPDATE ON DETALLE_COMPRAS
+    FOR EACH ROW
+    EXECUTE FUNCTION fc_tg_2_DETALLE_COMPRAS_bu();
+
+
     --PAGOS
 --Los pagos de las compras no se modifican ni se eliminan
 CREATE OR REPLACE FUNCTION fc_tg_1_PAGOS_bu() RETURNS TRIGGER AS
@@ -1274,7 +1358,8 @@ ALTER TABLE TRASLADOS ALTER COLUMN numero SET DEFAULT
 
     --Adicionar
 --La fecha de solicitud no puede ser futura.
---La sede de la que sale el repuesto debe tener en su inventario la cantidad que se traslada.
+--La sede de la que sale el repuesto debe tener libre la cantidad que se traslada:
+--su inventario menos lo reservado por sus ordenes en proceso y su margen de seguridad.
 CREATE OR REPLACE FUNCTION fc_tg_1_TRASLADOS_bi() RETURNS TRIGGER AS
 $$
 BEGIN
@@ -1282,10 +1367,10 @@ BEGIN
         RAISE EXCEPTION 'La fecha de solicitud del traslado no puede ser futura';
     END IF;
 
-    IF COALESCE((SELECT i.cantidad
-                FROM INVENTARIO i
-                WHERE i.sede = NEW.sede_sale AND i.repuesto = NEW.repuesto), 0) < NEW.cantidad THEN
-        RAISE EXCEPTION 'La sede de salida no tiene unidades suficientes del repuesto';
+    IF COALESCE((SELECT dt.libre
+                FROM DISPONIBLES_TRASLADO dt
+                WHERE dt.sede = NEW.sede_sale AND dt.repuesto = NEW.repuesto), 0) < NEW.cantidad THEN
+        RAISE EXCEPTION 'La sede de salida no tiene unidades libres suficientes del repuesto';
     END IF;
 
     RETURN NEW;
@@ -1410,6 +1495,10 @@ CREATE TRIGGER tg_1_TRASLADOS_bd
 -- DROP FUNCTION IF EXISTS fc_tg_1_COMPRAS_bu();
 
     --DETALLE_COMPRAS
+-- DROP TRIGGER IF EXISTS tg_2_DETALLE_COMPRAS_bu ON DETALLE_COMPRAS;
+-- DROP TRIGGER IF EXISTS tg_3_DETALLE_COMPRAS_bi ON DETALLE_COMPRAS;
+-- DROP FUNCTION IF EXISTS fc_tg_2_DETALLE_COMPRAS_bu();
+-- DROP FUNCTION IF EXISTS fc_tg_3_DETALLE_COMPRAS_bi();
 -- DROP TRIGGER IF EXISTS tg_2_DETALLE_COMPRAS_bi ON DETALLE_COMPRAS;
 -- DROP TRIGGER IF EXISTS tg_1_DETALLE_COMPRAS_bd ON DETALLE_COMPRAS;
 -- DROP TRIGGER IF EXISTS tg_1_DETALLE_COMPRAS_bu ON DETALLE_COMPRAS;
@@ -1609,7 +1698,51 @@ JOIN VEHICULOS v ON v.placa = s.vehiculo
 JOIN CATALOGO_SERVICIOS cs ON cs.codigo = d.catalogo_servicio
 WHERE g.estado = 'V' AND s.estado = 'F' AND d.estado = 'F';
 
+--Reservas: unidades de cada repuesto que aun necesitan los detalles en proceso de las ordenes en proceso
+--de cada sede: lo que requiere su servicio del catalogo menos lo que ya consumieron (nunca negativo).
+CREATE VIEW RESERVAS AS
+SELECT  s.sede,
+        rq.repuesto,
+        SUM(GREATEST(rq.cantidad - COALESCE(co.cantidad, 0), 0)) AS cantidad
+FROM SERVICIOS s
+JOIN DETALLE_ORDENES d ON d.servicio = s.numero
+JOIN REQUERIMIENTOS rq ON rq.catalogo_servicio = d.catalogo_servicio
+LEFT JOIN CONSUMOS co ON co.servicio = d.servicio AND co.item = d.item AND co.repuesto = rq.repuesto
+WHERE s.estado = 'E' AND d.estado = 'E'
+GROUP BY s.sede, rq.repuesto
+HAVING SUM(GREATEST(rq.cantidad - COALESCE(co.cantidad, 0), 0)) > 0;
+
+--Disponibles para traslado: unidades libres de cada repuesto en cada sede = disponible - reservado - margen.
+--El margen de seguridad es un mes de consumo promedio de la sede: lo consumido en los ultimos 3 meses / 3,
+--sin detalles cancelados y redondeado hacia arriba. Trae todas las filas (lo libre puede ser 0 o negativo).
+--Como INVENTARIO ya resta los traslados pendientes que salen, lo libre no los vuelve a restar.
+CREATE VIEW DISPONIBLES_TRASLADO AS
+SELECT  i.sede,
+        se.nombre AS nombreSede,
+        i.repuesto,
+        r.nombre,
+        i.cantidad AS disponible,
+        COALESCE(rs.cantidad, 0) AS reservado,
+        COALESCE(m.margen, 0) AS margen,
+        i.cantidad - COALESCE(rs.cantidad, 0) - COALESCE(m.margen, 0) AS libre
+FROM INVENTARIO i
+JOIN SEDES se ON se.numero = i.sede
+JOIN REPUESTOS r ON r.serie = i.repuesto
+LEFT JOIN RESERVAS rs ON rs.sede = i.sede AND rs.repuesto = i.repuesto
+LEFT JOIN (             -- margen de seguridad
+    SELECT  s.sede,
+            co.repuesto,
+            CEIL(SUM(co.cantidad) / 3.0)::INTEGER AS margen
+    FROM CONSUMOS co
+    JOIN SERVICIOS s ON s.numero = co.servicio
+    JOIN DETALLE_ORDENES d ON d.servicio = co.servicio AND d.item = co.item
+    WHERE d.estado <> 'C' AND co.fecha_uso > CURRENT_DATE - INTERVAL '3 months'
+    GROUP BY s.sede, co.repuesto
+) m ON m.sede = i.sede AND m.repuesto = i.repuesto;
+
     --XVistas
+-- DROP VIEW IF EXISTS DISPONIBLES_TRASLADO;
+-- DROP VIEW IF EXISTS RESERVAS;
 -- DROP VIEW IF EXISTS COBERTURA_GARANTIAS;
 -- DROP VIEW IF EXISTS REPUESTOS_POR_AGOTARSE;
 -- DROP VIEW IF EXISTS COBROS_CLIENTES;
@@ -1828,6 +1961,9 @@ INSERT INTO COMPRAS (numero, fecha, sede, proveedor) VALUES
 SELECT setval('SQ_COMPRAS_numero',
                 (SELECT COALESCE(MAX(SUBSTRING(numero FROM 2)::INTEGER), 0) + 1 FROM COMPRAS), false);
 
+-- Las compras historicas se cargan sin la regla de disponibilidad en otras sedes (tg_3_DETALLE_COMPRAS_bi):
+-- se hicieron cuando las demas sedes aun no habian registrado sus compras, traslados ni consumos.
+ALTER TABLE DETALLE_COMPRAS DISABLE TRIGGER tg_3_DETALLE_COMPRAS_bi;
 INSERT INTO DETALLE_COMPRAS (cantidad, precio_unidad, compra, repuesto) VALUES
     (30, 20000.00, 'C01', 'R001'),
     (10, 45000.00, 'C02', 'R002'),
@@ -1845,6 +1981,7 @@ INSERT INTO DETALLE_COMPRAS (cantidad, precio_unidad, compra, repuesto) VALUES
     (5, 25000.00, 'C08', 'R006'),
     (4, 25000.00, 'C09', 'R006'),
     (10, 20000.00, 'C09', 'R001');
+ALTER TABLE DETALLE_COMPRAS ENABLE TRIGGER tg_3_DETALLE_COMPRAS_bi;
 
 -- Los traslados entran pendientes (valor por omision de estado) y luego se reciben con su fecha de recibido
 INSERT INTO TRASLADOS (numero, cantidad, fecha_solicitud, detalle, sede_llega, sede_sale, repuesto) VALUES
@@ -1921,6 +2058,20 @@ UPDATE SERVICIOS SET estado = 'F', fecha_fin = '2026-10-31' WHERE numero = 'OS26
 UPDATE SERVICIOS SET estado = 'F', fecha_fin = '2026-09-17' WHERE numero = 'OS26-00000019';
 UPDATE SERVICIOS SET estado = 'F', fecha_fin = '2026-10-07' WHERE numero = 'OS26-00000020';
 UPDATE SERVICIOS SET estado = 'F', fecha_fin = '2026-10-21' WHERE numero = 'OS26-00000021';
+
+-- Repuestos que requiere cada servicio del catalogo. Se cargan despues de cerrar las ordenes historicas:
+-- antes, todos sus detalles estaban en proceso y apartarian las piezas de los traslados de prueba.
+INSERT INTO REQUERIMIENTOS (cantidad, catalogo_servicio, repuesto) VALUES
+    (1, 'CS01', 'R001'),
+    (1, 'CS01', 'R005'),
+    (1, 'CS02', 'R002'),
+    (1, 'CS02', 'R006'),
+    (1, 'CS04', 'R003'),
+    (2, 'CS04', 'R005'),
+    (1, 'CS05', 'R004'),
+    (1, 'CS06', 'R001'),
+    (2, 'CS06', 'R005'),
+    (1, 'CS06', 'R006');
 
 INSERT INTO GARANTIAS (numero, fecha_inicio, fecha_fin, condiciones, estado, servicio, item, km_inicio) VALUES
     ('G01', '2026-09-15', '2027-03-15', '{"descripcion": "Cubre desgaste prematuro de pastillas durante 6 meses", "cobertura": {"meses": 6, "km": null}, "piezas": ["R002"], "exclusiones": ["discos rayados", "uso en competencia"]}', 'V', 'OS26-00000002', 1, 82000),
@@ -2059,6 +2210,14 @@ UPDATE TRASLADOS SET estado = 'C', fecha_recibido = '2026-11-26' WHERE numero = 
 INSERT INTO REPUESTOS (serie, tipo, nombre, precio_venta) VALUES
     ('R099', 'Filtro', 'Filtro de aire', 0);
 
+-- Atributo: la cantidad requerida de un repuesto debe ser mayor a cero
+INSERT INTO REQUERIMIENTOS (cantidad, catalogo_servicio, repuesto) VALUES
+    (0, 'CS03', 'R001');
+
+-- PK: un servicio del catalogo requiere cada repuesto una sola vez
+INSERT INTO REQUERIMIENTOS (cantidad, catalogo_servicio, repuesto) VALUES
+    (2, 'CS01', 'R001');
+
 -- Estructura JSON: el diagnostico debe traer los sintomas
 INSERT INTO DETALLE_ORDENES (item, valor_cobrado, estado, fecha_inicio, fecha_fin, catalogo_servicio, servicio, tecnico, horas_trabajadas, diagnostico) VALUES
     (2, 150000.00, 'E', '2026-11-03', NULL, 'CS01', 'OS26-00000001', NULL, NULL, '{"hallazgos": "Fuga en el carter"}');
@@ -2071,7 +2230,7 @@ INSERT INTO DETALLE_ORDENES (item, valor_cobrado, estado, fecha_inicio, fecha_fi
 
 --XPoblar
 /*
-TRUNCATE TABLE PAGOS, COBROS, MOVIMIENTOS, DETALLE_COMPRAS, COMPRAS, SUMINISTROS, PROVEEDORES,
+TRUNCATE TABLE REQUERIMIENTOS, PAGOS, COBROS, MOVIMIENTOS, DETALLE_COMPRAS, COMPRAS, SUMINISTROS, PROVEEDORES,
                 CONSUMOS, TRASLADOS, REPUESTOS, GARANTIAS, DETALLE_ORDENES, SERVICIOS,
                 OFERTAS_SERVICIOS, CATALOGO_SERVICIOS, TECNICOS, EMPLEADOS, SEDES,
                 AUTOMOVILES, VEHICULOS, CLIENTES, PERSONAS
@@ -2798,7 +2957,9 @@ END;
 $$ LANGUAGE plpgsql;
 
 
-CREATE OR REPLACE FUNCTION SV_COMPRAS.ad_detalle(gerente VARCHAR, compra VARCHAR, repuesto VARCHAR, cantidad INTEGER, precio_unidad NUMERIC)
+--Agrega un repuesto a una compra. Con justificacion (NULL si no) el gerente fuerza la compra
+--aunque otra sede tenga unidades libres para trasladar.
+CREATE OR REPLACE FUNCTION SV_COMPRAS.ad_detalle(gerente VARCHAR, compra VARCHAR, repuesto VARCHAR, cantidad INTEGER, precio_unidad NUMERIC, justificacion VARCHAR DEFAULT NULL)
 RETURNS VOID AS $$
 BEGIN
     IF NOT EXISTS (SELECT 1 FROM COMPRAS c
@@ -2808,8 +2969,8 @@ BEGIN
         RAISE EXCEPTION 'La compra no existe o no pertenece a la sede del gerente';
     END IF;
 
-    INSERT INTO DETALLE_COMPRAS(cantidad, precio_unidad, compra, repuesto)
-    VALUES(ad_detalle.cantidad, ad_detalle.precio_unidad, ad_detalle.compra, ad_detalle.repuesto);
+    INSERT INTO DETALLE_COMPRAS(cantidad, precio_unidad, compra, repuesto, justificacion)
+    VALUES(ad_detalle.cantidad, ad_detalle.precio_unidad, ad_detalle.compra, ad_detalle.repuesto, ad_detalle.justificacion);
 END;
 $$ LANGUAGE plpgsql;
 
@@ -2972,6 +3133,48 @@ END;
 $$ LANGUAGE plpgsql;
 
 
+/* COMO gerente
+QUIERO saber que otras sedes tienen libre un repuesto
+PARA PODER pedir un traslado en lugar de comprarlo
+-
+Detalle
+C: Sede, nombre de la sede, serie y nombre del repuesto, disponible, reservado, margen y libre.
+F: Sedes distintas a la del gerente, con unidades libres, del repuesto indicado (todos si es NULL).
+O: De mayor a menor por unidades libres.
+ */
+CREATE OR REPLACE FUNCTION SV_TRASLADOS.co_disponibles(gerente VARCHAR, repuesto VARCHAR)
+RETURNS REFCURSOR AS $$
+DECLARE
+    cur REFCURSOR := 'co_disponibles';
+    sede_gerente VARCHAR;
+BEGIN
+    SELECT e.sede INTO sede_gerente
+    FROM EMPLEADOS e
+    WHERE e.persona = co_disponibles.gerente AND e.cargo = 'G';
+
+    IF NOT FOUND THEN
+        RAISE EXCEPTION 'El empleado no es gerente de ninguna sede';
+    END IF;
+
+    OPEN cur FOR
+        SELECT  dt.sede,
+                dt.nombreSede,
+                dt.repuesto,
+                dt.nombre,
+                dt.disponible,
+                dt.reservado,
+                dt.margen,
+                dt.libre
+        FROM DISPONIBLES_TRASLADO dt
+        WHERE dt.sede <> sede_gerente
+            AND dt.libre > 0
+            AND (co_disponibles.repuesto IS NULL OR dt.repuesto = co_disponibles.repuesto)
+        ORDER BY dt.libre DESC, dt.sede;
+    RETURN cur;
+END;
+$$ LANGUAGE plpgsql;
+
+
 --XComponentes
 /*
 DROP FUNCTION IF EXISTS SV_SERVICIOS.ad(VARCHAR, VARCHAR);
@@ -2997,7 +3200,7 @@ DROP SCHEMA IF EXISTS SV_SERVICIOS;
 DROP FUNCTION IF EXISTS SV_COMPRAS.ad(VARCHAR, VARCHAR);
 DROP FUNCTION IF EXISTS SV_COMPRAS.up(VARCHAR, VARCHAR, VARCHAR);
 DROP FUNCTION IF EXISTS SV_COMPRAS.de(VARCHAR, VARCHAR);
-DROP FUNCTION IF EXISTS SV_COMPRAS.ad_detalle(VARCHAR, VARCHAR, VARCHAR, INTEGER, NUMERIC);
+DROP FUNCTION IF EXISTS SV_COMPRAS.ad_detalle(VARCHAR, VARCHAR, VARCHAR, INTEGER, NUMERIC, VARCHAR);
 DROP FUNCTION IF EXISTS SV_COMPRAS.up_detalle(VARCHAR, VARCHAR, VARCHAR, INTEGER, NUMERIC);
 DROP FUNCTION IF EXISTS SV_COMPRAS.de_detalle(VARCHAR, VARCHAR, VARCHAR);
 DROP FUNCTION IF EXISTS SV_COMPRAS.co_valorTotal(VARCHAR, VARCHAR);
@@ -3007,6 +3210,7 @@ DROP SCHEMA IF EXISTS SV_COMPRAS;
 DROP FUNCTION IF EXISTS SV_TRASLADOS.ad(VARCHAR, VARCHAR, INTEGER, VARCHAR, VARCHAR);
 DROP FUNCTION IF EXISTS SV_TRASLADOS.up(VARCHAR, VARCHAR, VARCHAR);
 DROP FUNCTION IF EXISTS SV_TRASLADOS.de(VARCHAR, VARCHAR);
+DROP FUNCTION IF EXISTS SV_TRASLADOS.co_disponibles(VARCHAR, VARCHAR);
 DROP SCHEMA IF EXISTS SV_TRASLADOS;
 */
 
@@ -3055,12 +3259,12 @@ COMMIT;
 SELECT SV_COMPRAS.ad('3030303030', '900123456');
 SELECT * FROM COMPRAS WHERE numero = 'C000000010';
 
--- Caso 10: Se agregan 20 filtros de aceite (R001) sin indicar precio.
--- Se toma el precio de referencia del proveedor (20000)
-SELECT SV_COMPRAS.ad_detalle('3030303030', 'C000000010', 'R001', 20, NULL);
+-- Caso 10: Se agregan 25 filtros de aceite (R001) sin indicar precio.
+-- Se toma el precio de referencia del proveedor (20000). Ninguna otra sede tiene 25 filtros libres
+SELECT SV_COMPRAS.ad_detalle('3030303030', 'C000000010', 'R001', 25, NULL);
 
--- Caso 11: Se corrige el detalle: son 25 unidades a 19000
-SELECT SV_COMPRAS.up_detalle('3030303030', 'C000000010', 'R001', 25, 19000);
+-- Caso 11: Se corrige el precio del detalle: el proveedor los deja a 19000
+SELECT SV_COMPRAS.up_detalle('3030303030', 'C000000010', 'R001', NULL, 19000);
 SELECT * FROM DETALLE_COMPRAS WHERE compra = 'C000000010';
 
 -- Caso 12: El tecnico 2020202020 (S01) consulta el valor total de la compra: 25 x 19000 = 475000
@@ -3136,6 +3340,23 @@ SELECT sede, cantidad FROM INVENTARIO WHERE repuesto = 'R001' AND sede IN ('S01'
 -- Caso 23: La gerente de S02 solicita 2 galones de aceite (R005) a S03: queda pendiente (TR00000009)
 SELECT SV_TRASLADOS.ad('8080808080', 'R005', 2, 'S03', NULL);
 SELECT numero, estado, sede_sale, sede_llega, repuesto, cantidad FROM TRASLADOS WHERE estado = 'P';
+
+-- Caso 24: Lo libre del aceite (R005) en cada sede. S03 tiene 5 galones (ya salieron los 2 pendientes),
+-- pero 2 estan reservados por su mantenimiento general en proceso (OS26-00000022) y 1 es su margen: le quedan 2 libres
+SELECT * FROM DISPONIBLES_TRASLADO WHERE repuesto = 'R005' ORDER BY sede;
+
+-- Caso 25: La gerente de S01 agrega 5 galones de aceite (R005) a la compra C000000010 sin indicar precio (60000).
+-- Se permite comprar: ninguna sede tiene 5 libres, aunque S03 tiene 5 en inventario (estan reservados o son su margen)
+SELECT SV_COMPRAS.ad_detalle('3030303030', 'C000000010', 'R005', 5, NULL);
+
+-- Caso 26: S02 y S03 tienen liquido de frenos (R006) libre, pero la gerente de S01 fuerza la compra de 2
+-- con una justificacion, que queda registrada en el detalle
+BEGIN;
+SELECT SV_TRASLADOS.co_disponibles('3030303030', 'R006');
+FETCH ALL IN "co_disponibles";
+COMMIT;
+SELECT SV_COMPRAS.ad_detalle('3030303030', 'C000000010', 'R006', 2, NULL, 'El proveedor entrega hoy y el traslado tarda dos dias');
+SELECT repuesto, cantidad, precio_unidad, justificacion FROM DETALLE_COMPRAS WHERE compra = 'C000000010' ORDER BY repuesto;
 
 
 --ComponentesNoOK
@@ -3302,7 +3523,7 @@ UPDATE TRASLADOS SET estado = 'R', fecha_recibido = CURRENT_DATE + 1 WHERE numer
 UPDATE TRASLADOS SET cantidad = 1 WHERE numero = 'TR00000009';
 
 -- Caso 40: S01 no tiene 100 kits de empaques de motor (R003) para trasladar
--- tg_1_TRASLADOS_bi lanza 'La sede de salida no tiene unidades suficientes del repuesto'
+-- tg_1_TRASLADOS_bi lanza 'La sede de salida no tiene unidades libres suficientes del repuesto'
 SELECT SV_TRASLADOS.ad('8080808080', 'R003', 100, 'S01', NULL);
 
 -- Caso 41: La sede de salida no puede ser la misma que recibe (S02)
@@ -3317,6 +3538,26 @@ SELECT SV_TRASLADOS.ad('6060606060', 'R001', 1, 'S01', NULL);
 -- de lanza 'No se permite eliminar los traslados' y tg_1_TRASLADOS_bd rechaza el DELETE directo
 SELECT SV_TRASLADOS.de('8080808080', 'TR00000007');
 DELETE FROM TRASLADOS WHERE numero = 'TR00000007';
+
+-- Caso 44: S02 tiene un kit de embrague (R004) libre: S01 no lo puede comprar sin justificacion
+-- tg_3_DETALLE_COMPRAS_bi lanza 'Hay disponibilidad en otras sedes: S02'
+SELECT SV_COMPRAS.ad_detalle('3030303030', 'C000000010', 'R004', 1, 500000);
+
+-- Caso 45: Bajar de 25 a 10 los filtros (R001) de C000000010: S02 tiene mas de 10 libres y cubre la compra completa
+-- tg_2_DETALLE_COMPRAS_bu lanza 'Hay disponibilidad en otras sedes: S02'
+SELECT SV_COMPRAS.up_detalle('3030303030', 'C000000010', 'R001', 10, NULL);
+
+-- Caso 46: La justificacion de una compra forzada no puede estar vacia
+-- CK_DETALLE_COMPRAS_JUSTIFICACION rechaza el insert
+SELECT SV_COMPRAS.ad_detalle('3030303030', 'C000000010', 'R004', 1, 500000, '   ');
+
+-- Caso 47: Un tecnico no puede forzar una compra
+-- ad_detalle lanza 'La compra no existe o no pertenece a la sede del gerente'
+SELECT SV_COMPRAS.ad_detalle('2020202020', 'C000000010', 'R004', 1, 500000, 'Urgente');
+
+-- Caso 48: S03 tiene 5 galones de aceite (R005) pero solo 2 libres: no puede trasladar 3
+-- tg_1_TRASLADOS_bi lanza 'La sede de salida no tiene unidades libres suficientes del repuesto'
+SELECT SV_TRASLADOS.ad('8080808080', 'R005', 3, 'S03', NULL);
 */
 
 
@@ -3353,8 +3594,8 @@ up_compra(gerente VARCHAR, numero VARCHAR, proveedor VARCHAR) : VOID
     Cambia el proveedor de una compra de su sede sin detalles ni pago
 de_compra(gerente VARCHAR, numero VARCHAR) : VOID
     Elimina una compra de su sede que no tiene pago
-ad_detalle_compra(gerente VARCHAR, compra VARCHAR, repuesto VARCHAR, cantidad INTEGER, precio_unidad NUMERIC) : VOID
-    Agrega un repuesto a una compra de su sede sin pago
+ad_detalle_compra(gerente VARCHAR, compra VARCHAR, repuesto VARCHAR, cantidad INTEGER, precio_unidad NUMERIC, justificacion VARCHAR) : VOID
+    Agrega un repuesto a una compra de su sede sin pago con justificacion la fuerza aunque otra sede lo tenga libre
 up_detalle_compra(gerente VARCHAR, compra VARCHAR, repuesto VARCHAR, cantidad INTEGER, precio_unidad NUMERIC) : VOID
     Cambia la cantidad o el precio de un repuesto de una compra sin pago
 de_detalle_compra(gerente VARCHAR, compra VARCHAR, repuesto VARCHAR) : VOID
@@ -3370,6 +3611,8 @@ up_traslado(gerente VARCHAR, numero VARCHAR, estado VARCHAR) : VOID
     Recibe un traslado pendiente que llega a su sede o cancela uno pendiente de su sede
 de_traslado(gerente VARCHAR, numero VARCHAR) : VOID
     Los traslados no se eliminan: siempre se rechaza
+co_disponiblesTraslado(gerente VARCHAR, repuesto VARCHAR) : REFCURSOR
+    Otras sedes con unidades libres de un repuesto (o de todos), para pedir un traslado en vez de comprar
 -- Ordenes
 up_cierre_servicio(gerente VARCHAR, numero VARCHAR, medio_pago VARCHAR) : VARCHAR
     Cierra una orden en proceso de su sede, genera el cobro pendiente y devuelve el numero del movimiento
@@ -3532,10 +3775,10 @@ END;
 $$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public;
 
 
-CREATE OR REPLACE FUNCTION SV_GERENTE.ad_detalle_compra(gerente VARCHAR, compra VARCHAR, repuesto VARCHAR, cantidad INTEGER, precio_unidad NUMERIC)
+CREATE OR REPLACE FUNCTION SV_GERENTE.ad_detalle_compra(gerente VARCHAR, compra VARCHAR, repuesto VARCHAR, cantidad INTEGER, precio_unidad NUMERIC, justificacion VARCHAR DEFAULT NULL)
 RETURNS VOID AS $$
 BEGIN
-    PERFORM SV_COMPRAS.ad_detalle(ad_detalle_compra.gerente, ad_detalle_compra.compra, ad_detalle_compra.repuesto, ad_detalle_compra.cantidad, ad_detalle_compra.precio_unidad);
+    PERFORM SV_COMPRAS.ad_detalle(ad_detalle_compra.gerente, ad_detalle_compra.compra, ad_detalle_compra.repuesto, ad_detalle_compra.cantidad, ad_detalle_compra.precio_unidad, ad_detalle_compra.justificacion);
 END;
 $$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public;
 
@@ -3592,6 +3835,14 @@ CREATE OR REPLACE FUNCTION SV_GERENTE.de_traslado(gerente VARCHAR, numero VARCHA
 RETURNS VOID AS $$
 BEGIN
     PERFORM SV_TRASLADOS.de(de_traslado.gerente, de_traslado.numero);
+END;
+$$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public;
+
+
+CREATE OR REPLACE FUNCTION SV_GERENTE.co_disponiblesTraslado(gerente VARCHAR, repuesto VARCHAR)
+RETURNS REFCURSOR AS $$
+BEGIN
+    RETURN SV_TRASLADOS.co_disponibles(co_disponiblesTraslado.gerente, co_disponiblesTraslado.repuesto);
 END;
 $$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public;
 
@@ -3826,7 +4077,7 @@ DROP FUNCTION IF EXISTS SV_TECNICO.de_consumo_servicio(VARCHAR, VARCHAR, INTEGER
 DROP FUNCTION IF EXISTS SV_GERENTE.ad_compra(VARCHAR, VARCHAR);
 DROP FUNCTION IF EXISTS SV_GERENTE.up_compra(VARCHAR, VARCHAR, VARCHAR);
 DROP FUNCTION IF EXISTS SV_GERENTE.de_compra(VARCHAR, VARCHAR);
-DROP FUNCTION IF EXISTS SV_GERENTE.ad_detalle_compra(VARCHAR, VARCHAR, VARCHAR, INTEGER, NUMERIC);
+DROP FUNCTION IF EXISTS SV_GERENTE.ad_detalle_compra(VARCHAR, VARCHAR, VARCHAR, INTEGER, NUMERIC, VARCHAR);
 DROP FUNCTION IF EXISTS SV_GERENTE.up_detalle_compra(VARCHAR, VARCHAR, VARCHAR, INTEGER, NUMERIC);
 DROP FUNCTION IF EXISTS SV_GERENTE.de_detalle_compra(VARCHAR, VARCHAR, VARCHAR);
 DROP FUNCTION IF EXISTS SV_GERENTE.co_valorTotalCompra(VARCHAR, VARCHAR);
@@ -3834,6 +4085,7 @@ DROP FUNCTION IF EXISTS SV_GERENTE.co_repuestosPorAgotarseSede(VARCHAR);
 DROP FUNCTION IF EXISTS SV_GERENTE.ad_traslado(VARCHAR, VARCHAR, INTEGER, VARCHAR, VARCHAR);
 DROP FUNCTION IF EXISTS SV_GERENTE.up_traslado(VARCHAR, VARCHAR, VARCHAR);
 DROP FUNCTION IF EXISTS SV_GERENTE.de_traslado(VARCHAR, VARCHAR);
+DROP FUNCTION IF EXISTS SV_GERENTE.co_disponiblesTraslado(VARCHAR, VARCHAR);
 DROP FUNCTION IF EXISTS SV_TECNICO.co_valorTotalCompra(VARCHAR, VARCHAR);
 DROP FUNCTION IF EXISTS SV_TECNICO.co_repuestosPorAgotarseSede(VARCHAR);
 
@@ -3855,7 +4107,7 @@ SELECT SV_GERENTE.co_serviciosEnProcesoSede('3030303030');
 FETCH ALL IN "co_enProceso";
 COMMIT;
 
--- Caso 2: Consulta el valor total de la compra C000000010 de su sede: 25 x 19000 = 475000
+-- Caso 2: Consulta el valor total de la compra C000000010 de su sede: 25 x 19000 + 5 x 60000 + 2 x 25000 = 825000
 SELECT SV_GERENTE.co_valorTotalCompra('3030303030', 'C000000010');
 
 
@@ -3922,6 +4174,11 @@ CK_DETALLE_COMPRAS_CANTIDAD
 Si no se indica el precio por unidad se toma el precio de referencia del proveedor
 si el proveedor no tiene precio de referencia para ese repuesto, el precio se debe indicar.
 tg_2_DETALLE_COMPRAS_bi (tg.automatiza)
+No se compra un repuesto si otra sede puede trasladar toda la cantidad con sus unidades libres (su inventario
+menos lo reservado por sus ordenes en proceso y su margen de seguridad), salvo que el gerente fuerce la compra
+indicando una justificacion no vacia, que queda registrada en el detalle.
+tg_3_DETALLE_COMPRAS_bi (tg.restringe), CK_DETALLE_COMPRAS_JUSTIFICACION, SV_COMPRAS.ad_detalle (componente),
+DISPONIBLES_TRASLADO, RESERVAS (vistas), REQUERIMIENTOS
 -
 Modificacion
 ---------------------
@@ -3932,6 +4189,9 @@ y solo mientras no tenga detalles; el numero, la fecha y la sede no cambian.
 tg_1_COMPRAS_bu (tg.restringe)
 Los detalles de una compra que ya tiene pago no se agregan, no se modifican y no se eliminan.
 tg_1_DETALLE_COMPRAS_bi, tg_1_DETALLE_COMPRAS_bu, tg_1_DETALLE_COMPRAS_bd (tg.restringe)
+Si cambia la cantidad de un detalle sin justificacion, otra sede no puede cubrir la nueva cantidad completa con sus
+unidades libres. Los detalles forzados (con justificacion) se modifican sin esa revision.
+tg_2_DETALLE_COMPRAS_bu (tg.restringe)
 Los pagos de las compras no se modifican ni se eliminan.
 tg_1_PAGOS_bu, tg_1_PAGOS_bd (tg.restringe)
 -
@@ -4184,8 +4444,10 @@ Solo el gerente solicita traslados, y siempre para su propia sede (la sede que l
 SV_TRASLADOS.ad (componente)
 El traslado es de un repuesto registrado, entre dos sedes existentes y distintas, y la cantidad es mayor a cero.
 FK_TRASLADOS_REPUESTO, FK_TRASLADOS_SEDE_LLEGA, FK_TRASLADOS_SEDE_SALE, CK_TRASLADOS_SEDES, CK_TRASLADOS_CANTIDAD
-La fecha de solicitud no puede ser futura y la sede que sale debe tener la cantidad en su inventario.
-tg_1_TRASLADOS_bi (tg.restringe)
+La fecha de solicitud no puede ser futura y la sede que sale debe tener la cantidad libre: su inventario
+menos lo reservado por sus ordenes en proceso (lo que requieren sus servicios y aun no consumen) y su margen
+de seguridad (un mes de consumo promedio).
+tg_1_TRASLADOS_bi (tg.restringe), DISPONIBLES_TRASLADO, RESERVAS (vistas), REQUERIMIENTOS
 Todo traslado empieza pendiente y sin fecha de recibido.
 valor por omision de estado, T_ESTADO_TRASLADO, CK_TRASLADOS_ESTADO_FECHA_RECIBIDO
 Mientras esta pendiente, el repuesto ya resta en la sede que sale pero aun no suma en la que llega.
@@ -4205,7 +4467,9 @@ INVENTARIO (vista)
 Eliminacion
 -------------------
 Los traslados no se eliminan; uno que ya no se necesita o que se registro mal se cancela.
-SV_TRASLADOS.de (componente), tg_1_TRASLADOS_bd (tg.restringe) */
+SV_TRASLADOS.de (componente), tg_1_TRASLADOS_bd (tg.restringe)
+-
+
 /* CRUD de ORDENES
 
 COMO gerente
