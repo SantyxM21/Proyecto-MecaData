@@ -4820,6 +4820,81 @@ Eliminacion
 Los traslados no se eliminan; uno que ya no se necesita o que se registro mal se cancela.
 SV_TRASLADOS.de (componente), tg_1_TRASLADOS_bd (tg.restringe) */
 
+--Pruebas
+/*
+Valentina Suarez, gerente de la Sede Centro, le agrega un cambio de embrague a la orden del Hyundai YZA864
+y se lo asigna a Mateo Herrera. La sede no tiene kits de embrague, asi que intenta comprar uno a Motor Partes
+SAS, pero el sistema lo rechaza: la Sede Sur tiene un kit libre. Valentina consulta que sedes tienen kits
+libres y le pide el traslado a la Sede Sur. Mientras llega, Mateo intenta registrar el kit en su trabajo y
+el sistema no lo deja porque la sede aun no lo tiene. Cuando el kit llega, Valentina lo recibe y Mateo lo
+registra. Por ultimo, Valentina compra un kit de reserva: como ya ninguna sede tiene kits libres, se permite.
+*/
+BEGIN;
+SELECT set_config('prueba.orden', (SELECT s.numero FROM SERVICIOS s WHERE s.vehiculo = 'YZA864' AND s.sede = 'S03' AND s.estado = 'E'), false);
+
+-- Paso 1 : Valentina agrega el cambio de embrague (CS05) a la orden del YZA864 y se lo asigna a Mateo.
+--      El trabajo aparta un kit de embrague (R004) en la Sede Centro (S03).
+SET SESSION AUTHORIZATION db1212121212;
+SELECT set_config('prueba.item', SV_GERENTE.ad_detalle_servicio(current_setting('prueba.orden'), 'CS05', '1313131313')::TEXT, false);
+RESET SESSION AUTHORIZATION;
+SELECT * FROM RESERVAS WHERE sede = 'S03' AND repuesto = 'R004';
+
+-- Paso 2 : Valentina abre una compra a Motor Partes SAS e intenta comprar 1 kit de embrague.
+--      El sistema lo rechaza porque la Sede Sur (S02) tiene un kit libre.
+SET SESSION AUTHORIZATION db1212121212;
+SELECT set_config('prueba.compra', SV_GERENTE.ad_compra('900777888'), false);
+DO $$
+BEGIN
+    PERFORM SV_GERENTE.ad_detalle_compra(current_setting('prueba.compra'), 'R004', 1, NULL);
+    RAISE NOTICE 'FALLA LA PRUEBA: se compro un repuesto que otra sede tenia libre';
+EXCEPTION WHEN OTHERS THEN
+    RAISE NOTICE 'Rechazado como se esperaba: %', SQLERRM;
+END;
+$$;
+
+-- Paso 3 : Valentina consulta las sedes con kits libres y pide el traslado a S02. Queda pendiente:
+--      el kit ya salio del inventario de S02 pero aun no llega a S03.
+SELECT SV_GERENTE.co_disponiblesTraslado('R004');
+FETCH ALL IN "co_disponibles";
+CLOSE "co_disponibles";
+SELECT set_config('prueba.traslado', SV_GERENTE.ad_traslado('R004', 1, 'S02', 'Kit de embrague para la orden de YZA864'), false);
+RESET SESSION AUTHORIZATION;
+SELECT * FROM TRASLADOS WHERE numero = current_setting('prueba.traslado');
+SELECT sede, cantidad FROM INVENTARIO WHERE repuesto = 'R004' AND sede IN ('S02', 'S03') ORDER BY sede;
+
+-- Paso 4 : Mateo intenta registrar el kit en su trabajo y el sistema lo rechaza: S03 aun no lo tiene.
+SET SESSION AUTHORIZATION db1313131313;
+DO $$
+BEGIN
+    PERFORM SV_TECNICO.ad_consumo_servicio(current_setting('prueba.orden'), current_setting('prueba.item')::INTEGER, 'R004', 1);
+    RAISE NOTICE 'FALLA LA PRUEBA: se consumio un repuesto que la sede no tiene';
+EXCEPTION WHEN OTHERS THEN
+    RAISE NOTICE 'Rechazado como se esperaba: %', SQLERRM;
+END;
+$$;
+RESET SESSION AUTHORIZATION;
+
+-- Paso 5 : Valentina recibe el traslado (queda en R con la fecha de hoy) y Mateo registra el kit al precio
+--      de venta. El kit ya no aparece reservado en S03.
+SET SESSION AUTHORIZATION db1212121212;
+SELECT SV_GERENTE.up_traslado(current_setting('prueba.traslado'), 'R');
+RESET SESSION AUTHORIZATION;
+SET SESSION AUTHORIZATION db1313131313;
+SELECT SV_TECNICO.ad_consumo_servicio(current_setting('prueba.orden'), current_setting('prueba.item')::INTEGER, 'R004', 1);
+RESET SESSION AUTHORIZATION;
+SELECT * FROM TRASLADOS WHERE numero = current_setting('prueba.traslado');
+SELECT * FROM CONSUMOS WHERE servicio = current_setting('prueba.orden') AND repuesto = 'R004';
+SELECT * FROM RESERVAS WHERE sede = 'S03' AND repuesto = 'R004';
+
+-- Paso 6 : Valentina compra un kit de reserva. Ninguna sede tiene kits libres, asi que se permite sin
+--      justificacion, al precio de referencia del proveedor.
+SET SESSION AUTHORIZATION db1212121212;
+SELECT SV_GERENTE.ad_detalle_compra(current_setting('prueba.compra'), 'R004', 1, NULL);
+RESET SESSION AUTHORIZATION;
+SELECT * FROM DETALLE_COMPRAS WHERE compra = current_setting('prueba.compra');
+
+ROLLBACK;
+
 /* CRUD de ORDENES
 
 COMO gerente
