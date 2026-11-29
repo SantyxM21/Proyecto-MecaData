@@ -1,6 +1,7 @@
 -- MecaData Vistas
 --Inventario: unidades disponibles de cada repuesto en cada sede.
---se calcula como = cantidad = compras + traslados que llegan - traslados que salen - consumos
+--se calcula como = cantidad = compras + traslados recibidos que llegan - traslados que salen - consumos
+--Los traslados pendientes ya restan en la sede que sale los cancelados no cuentan.
 CREATE VIEW INVENTARIO AS
 SELECT  m.sede,
         m.repuesto,
@@ -11,10 +12,12 @@ FROM ( -- Devuelve una tabla con la estrcutura -> sede / repuesto / cantidad (- 
     JOIN COMPRAS c ON c.numero = dc.compra
     UNION ALL
     SELECT t.sede_llega, t.repuesto, t.cantidad
-    FROM TRASLADOS t                            -- Cuando el traslado es hacia la sede
+    FROM TRASLADOS t                            -- Cuando el traslado llego a la sede
+    WHERE t.estado = 'R'
     UNION ALL
     SELECT t.sede_sale, t.repuesto, -t.cantidad
-    FROM TRASLADOS t                            -- Cuando el traslado sale de la
+    FROM TRASLADOS t                            -- Cuando el traslado sale de la sede (pendiente o recibido)
+    WHERE t.estado IN ('P', 'R')
     UNION ALL
     SELECT s.sede, co.repuesto, -co.cantidad
     FROM CONSUMOS co                            -- La cantidad de respuestos usados en reparaciones 
@@ -113,3 +116,69 @@ LEFT JOIN (             -- este left join trae los consumos
     JOIN SERVICIOS s ON s.numero = co.servicio
     GROUP BY s.sede, co.repuesto
 ) u ON u.sede = i.sede AND u.repuesto = i.repuesto;
+
+
+CREATE VIEW COBERTURA_GARANTIAS AS
+SELECT  g.numero AS garantia, s.numero AS orden, s.sede AS sede, v.placa AS placa, v.cliente AS cliente,
+        cs.nombre AS servicio_cubierto, g.condiciones->>'descripcion' AS descripcion,
+        g.fecha_inicio AS desde, g.fecha_fin AS hasta, (g.fecha_fin - CURRENT_DATE) AS dias_restantes,
+        (g.condiciones->'cobertura'->>'meses')::INTEGER AS cobertura_meses,
+        (g.condiciones->'cobertura'->>'km')::INTEGER AS cobertura_km,
+        v.kilometraje AS km_actual,
+
+        (SELECT string_agg(r.nombre, ', ' ORDER BY r.nombre)
+         FROM jsonb_array_elements_text(g.condiciones->'piezas') p(serie)
+         JOIN REPUESTOS r ON r.serie = p.serie) AS piezas_cubiertas,
+
+        (SELECT string_agg(e, ', ')
+         FROM jsonb_array_elements_text(g.condiciones->'exclusiones') e) AS exclusiones,
+
+        (CURRENT_DATE BETWEEN g.fecha_inicio AND g.fecha_fin
+            AND (g.condiciones->'cobertura'->>'km' IS NULL
+                OR v.kilometraje <= g.km_inicio + (g.condiciones->'cobertura'->>'km')::INTEGER)) AS cubre_hoy,
+
+        g.km_inicio + (g.condiciones->'cobertura'->>'km')::INTEGER AS mk_maximo
+FROM GARANTIAS g
+JOIN DETALLE_ORDENES d ON d.servicio = g.servicio AND d.item = g.item
+JOIN SERVICIOS s ON s.numero = g.servicio
+JOIN VEHICULOS v ON v.placa = s.vehiculo
+JOIN CATALOGO_SERVICIOS cs ON cs.codigo = d.catalogo_servicio
+WHERE g.estado = 'V' AND s.estado = 'F' AND d.estado = 'F';
+
+--Reservas: lo que aun necesitan los detalles en proceso de cada sede (requerido - consumido).
+CREATE VIEW RESERVAS AS
+SELECT  s.sede,
+        rq.repuesto,
+        SUM(GREATEST(rq.cantidad - COALESCE(co.cantidad, 0), 0)) AS cantidad
+FROM SERVICIOS s
+JOIN DETALLE_ORDENES d ON d.servicio = s.numero
+JOIN REQUERIMIENTOS rq ON rq.catalogo_servicio = d.catalogo_servicio
+LEFT JOIN CONSUMOS co ON co.servicio = d.servicio AND co.item = d.item AND co.repuesto = rq.repuesto
+WHERE s.estado = 'E' AND d.estado = 'E'
+GROUP BY s.sede, rq.repuesto
+HAVING SUM(GREATEST(rq.cantidad - COALESCE(co.cantidad, 0), 0)) > 0;
+
+--Disponibles para traslado: libre = disponible - reservado - margen (consumo de los ultimos 3 meses / 3).
+CREATE VIEW DISPONIBLES_TRASLADO AS
+SELECT  i.sede,
+        se.nombre AS nombreSede,
+        i.repuesto,
+        r.nombre,
+        i.cantidad AS disponible,
+        COALESCE(rs.cantidad, 0) AS reservado,
+        COALESCE(m.margen, 0) AS margen,
+        i.cantidad - COALESCE(rs.cantidad, 0) - COALESCE(m.margen, 0) AS libre
+FROM INVENTARIO i
+JOIN SEDES se ON se.numero = i.sede
+JOIN REPUESTOS r ON r.serie = i.repuesto
+LEFT JOIN RESERVAS rs ON rs.sede = i.sede AND rs.repuesto = i.repuesto
+LEFT JOIN (             -- margen de seguridad
+    SELECT  s.sede,
+            co.repuesto,
+            CEIL(SUM(co.cantidad) / 3.0)::INTEGER AS margen
+    FROM CONSUMOS co
+    JOIN SERVICIOS s ON s.numero = co.servicio
+    JOIN DETALLE_ORDENES d ON d.servicio = co.servicio AND d.item = co.item
+    WHERE d.estado <> 'C' AND co.fecha_uso > CURRENT_DATE - INTERVAL '3 months'
+    GROUP BY s.sede, co.repuesto
+) m ON m.sede = i.sede AND m.repuesto = i.repuesto;
